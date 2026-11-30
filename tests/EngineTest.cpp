@@ -801,6 +801,51 @@ int main (int argc, char* argv[])
                 check (out.getMagnitude (0, 0, 2000) > 0.1f, "Bloque cortado: el golpe del paso 9 suena al principio del trozo");
             }
 
+            // Tanda E: sampler con envolvente, filtro y bucle; supersaw y 3 osciladores
+            {
+                auto samplerRender = [&] (std::function<void (juce::ValueTree)> setup, double noteSteps, double seconds)
+                {
+                    Project p;
+                    auto hat = p.findChannelByBuiltin ("builtin:hihat");
+                    for (auto c : p.channels()) if (c != hat) c.setProperty (ids::muted, true, nullptr);
+                    hat.setProperty (ids::oneShot, false, nullptr);
+                    setup (hat);
+                    p.addNote (p.getCurrentPattern(), hat[ids::uid], 0.0, noteSteps, 60);
+                    auto eOwned = std::make_unique<AudioEngine>();
+                    auto& e = *eOwned;
+                    e.prepare (sampleRate, blockSize);
+                    e.updateFromProject (p.getState(), cache);
+                    e.play();
+                    return renderSeconds (e, seconds);
+                };
+                auto plain = samplerRender ([] (juce::ValueTree) {}, 12.0, 1.0);
+                auto looped = samplerRender ([] (juce::ValueTree c) { c.setProperty (ids::smpLoop, true, nullptr); }, 12.0, 1.0);
+                check (plain.getRMSLevel (0, 22050, 4410) < 1.0e-4f && looped.getRMSLevel (0, 22050, 4410) > 0.005f,
+                       "Sampler con bucle: el sample se repite mientras dura la nota");
+                auto dark = samplerRender ([] (juce::ValueTree c) { c.setProperty (ids::smpCutoff, 300.0f, nullptr); }, 4.0, 0.3);
+                check (dark.getRMSLevel (0, 0, 4000) < plain.getRMSLevel (0, 0, 4000) * 0.5f && isFinite (dark),
+                       "Sampler con filtro: quita los agudos");
+                auto slow = samplerRender ([] (juce::ValueTree c) { c.setProperty (ids::smpAttack, 0.5f, nullptr); }, 4.0, 0.3);
+                check (slow.getMagnitude (0, 0, 400) < plain.getMagnitude (0, 0, 400) * 0.2f, "Sampler con ataque: entra poco a poco");
+
+                for (int wave : { 6, 7 })
+                {
+                    Project p;
+                    auto syn = p.findChannelByType (ChannelType::synth);
+                    for (auto c : p.channels()) if (c != syn) c.setProperty (ids::muted, true, nullptr);
+                    syn.setProperty (ids::wave, wave, nullptr);
+                    p.addNote (p.getCurrentPattern(), syn[ids::uid], 0.0, 8.0, 57);
+                    auto eOwned = std::make_unique<AudioEngine>();
+                    auto& e = *eOwned;
+                    e.prepare (sampleRate, blockSize);
+                    e.updateFromProject (p.getState(), cache);
+                    e.play();
+                    auto out = renderSeconds (e, 0.5);
+                    check (out.getRMSLevel (0, 2000, 10000) > 0.02f && out.getMagnitude (0, 0, out.getNumSamples()) <= 1.0f && isFinite (out),
+                           wave == 6 ? "Supersaw: suena sin pasarse" : "3 osciladores: suena sin pasarse");
+                }
+            }
+
             // Modo directo: un patrón lanzado suena; al pararlo, se calla en el siguiente compás
             {
                 Project p;

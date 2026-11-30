@@ -11,6 +11,7 @@
 #include "ui/Challenges.h"
 #include "ui/AudioEditor.h"
 #include "ui/Visualizer.h"
+#include "ui/DrumSynth.h"
 #include "model/Templates.h"
 #include "model/MidiIO.h"
 #include "ui/EarGames.h"
@@ -204,6 +205,27 @@ int main()
                    && (juce::int64) juce::ByteOrder::littleEndianInt (head + 4) + 8 == avi.getSize(),
                    u ("Visualizador: el archivo es un AVI correcto"));
             std::cout << "    Vídeo de prueba: " << avi.getFullPathName() << "\n";
+        }
+
+        // Sinte de batería: cada sonido se fabrica, y las ruedas lo cambian
+        {
+            int ok = 0;
+            for (int snd = 0; snd < DrumSynthPanel::soundNames().size(); ++snd)
+            {
+                DrumSynthPanel::Settings a, b;
+                a.sound = b.sound = snd;
+                b.tone = 0.95; b.decay = 0.95;
+                auto x = DrumSynthPanel::render (a, 44100.0), y = DrumSynthPanel::render (b, 44100.0);
+                double diff = 0.0;
+                for (int i = 0; i < juce::jmin (x.getNumSamples(), y.getNumSamples()); ++i)
+                    diff += std::abs (x.getSample (0, i) - y.getSample (0, i));
+                const bool changes = y.getNumSamples() != x.getNumSamples() || diff / x.getNumSamples() > 0.001;
+                if (x.getNumSamples() > 1000 && changes && x.getMagnitude (0, x.getNumSamples()) <= 1.0f)
+                    ++ok;
+                else
+                    std::cout << "    Sonido con problemas: " << snd << "\n";
+            }
+            check (ok == DrumSynthPanel::soundNames().size(), u ("Sinte de batería: todos los sonidos se crean y las ruedas los cambian"));
         }
 
         // Plantillas: todas se cargan, ponen marcadores y (las que tienen base) llenan la playlist

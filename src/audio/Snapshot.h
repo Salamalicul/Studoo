@@ -36,6 +36,7 @@ namespace studoo
         int fmRatio = 2;                          // FM: frecuencia del modulador (x veces la nota)
         bool mono = false;                        // una nota a la vez: las notas solapadas se deslizan
         float glide = 0.0f;                       // segundos que tarda en deslizarse (modo mono)
+        int unison = 7;                           // supersaw: cuántas sierras desafinadas
     };
 
     struct SamplerParams
@@ -47,6 +48,10 @@ namespace studoo
         // Trozos en los golpes detectados (si hay); si no, trozos iguales
         std::array<float, 64> slicePoints {};
         int numSlicePoints = 0;
+        // Envolvente, filtro y bucle
+        float attack = 0.0f, decay = 0.3f, sustain = 1.0f, release = 0.03f;
+        float cutoff = 20000.0f, resonance = 0.1f;
+        bool loop = false;
     };
 
     struct Bass808Params

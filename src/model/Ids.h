@@ -184,7 +184,15 @@ namespace studoo::ids
     STUDOO_ID (shape)             // punto de automatización: forma hasta el siguiente (0 recta, 1 suave, 2 escalón, 3 rápida, 4 lenta)
     STUDOO_ID (lfoShape)          // automatización: LFO (0 apagado, 1 seno, 2 triángulo, 3 sierra, 4 cuadrada)
     STUDOO_ID (lfoSteps)          // automatización: duración de una vuelta del LFO (pasos)
-    STUDOO_ID (lfoDepth)          // automatización: cuánto se mueve (0..0.5)       // modo directo: los clips empiezan en el siguiente compás
+    STUDOO_ID (lfoDepth)          // automatización: cuánto se mueve (0..0.5)
+    STUDOO_ID (smpAttack)         // sampler: ataque (s)
+    STUDOO_ID (smpDecay)          // sampler: caída (s)
+    STUDOO_ID (smpSustain)        // sampler: sostenido 0..1
+    STUDOO_ID (smpRelease)        // sampler: relajación (s)
+    STUDOO_ID (smpCutoff)         // sampler: filtro (Hz)
+    STUDOO_ID (smpReso)           // sampler: resonancia 0..1
+    STUDOO_ID (smpLoop)           // sampler: repetir el sample mientras mantienes la nota
+    STUDOO_ID (unison)            // sinte supersaw: número de voces (1..7)       // modo directo: los clips empiezan en el siguiente compás
 
 #undef STUDOO_ID
 }

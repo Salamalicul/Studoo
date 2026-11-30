@@ -58,7 +58,7 @@ namespace studoo
     class SamplerInstrument : public VoiceInstrument
     {
     public:
-        void prepare (double sampleRate, int) override { sr = sampleRate; }
+        void prepare (double sampleRate, int maxBlockSize) override;
         void setParameters (const ChannelSnap&) override;
         void allNotesOff() override;
 
@@ -87,6 +87,8 @@ namespace studoo
             float gain = 1.0f, env = 1.0f;
             float gl = 1.0f, gr = 1.0f;                   // panorama de esta nota
             double glideRatio = 1.0;                      // nota deslizante: empieza en el tono de la anterior
+            juce::ADSR adsr;                              // envolvente del sampler
+            juce::dsp::StateVariableTPTFilter<float> filter;
             bool releasing = false;
             juce::uint32 age = 0;
         };
@@ -128,6 +130,7 @@ namespace studoo
             float gl = 1.0f, gr = 1.0f; // panorama de esta nota
             float modMul = 1.0f;       // modulación: abre el filtro (x veces el corte)
             bool released = false;     // ya se soltó (está en su cola)
+            std::array<double, 7> uni {};   // supersaw: fase de cada sierra; 3 osciladores: el sub grave
             juce::ADSR adsr;
             juce::dsp::StateVariableTPTFilter<float> filter;
             juce::uint32 age = 0;

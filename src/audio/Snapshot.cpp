@@ -62,7 +62,7 @@ std::shared_ptr<Snapshot> Snapshot::build (const juce::ValueTree& state)
                 c.zones.push_back (zone);
         }
 
-        c.synth.wave = juce::jlimit (0, 5, (int) ch.getProperty (ids::wave, 0));
+        c.synth.wave = juce::jlimit (0, 7, (int) ch.getProperty (ids::wave, 0));
         c.synth.timbre = num (ch, ids::timbre, 0.0f, 1.0f, 0.5f);
         c.synth.fmRatio = juce::jlimit (1, 8, (int) ch.getProperty (ids::fmRatio, 2));
         c.synth.attack = num (ch, ids::attack, 0.001f, 2.0f, 0.005f);
@@ -78,6 +78,14 @@ std::shared_ptr<Snapshot> Snapshot::build (const juce::ValueTree& state)
         c.synth.glide = num (ch, ids::glide, 0.0f, 1.0f, 0.0f);
 
         c.sampler.tune = num (ch, ids::sampleTune, -24.0f, 24.0f, 0.0f);
+        c.sampler.attack = num (ch, ids::smpAttack, 0.0f, 2.0f, 0.0f);
+        c.sampler.decay = num (ch, ids::smpDecay, 0.005f, 4.0f, 0.3f);
+        c.sampler.sustain = num (ch, ids::smpSustain, 0.0f, 1.0f, 1.0f);
+        c.sampler.release = num (ch, ids::smpRelease, 0.005f, 4.0f, 0.03f);
+        c.sampler.cutoff = num (ch, ids::smpCutoff, 40.0f, 20000.0f, 20000.0f);
+        c.sampler.resonance = num (ch, ids::smpReso, 0.0f, 1.0f, 0.1f);
+        c.sampler.loop = (bool) ch.getProperty (ids::smpLoop, false);
+        c.synth.unison = juce::jlimit (1, 7, (int) ch.getProperty (ids::unison, 7));
         c.sampler.start = num (ch, ids::sampleStart, 0.0f, 0.99f, 0.0f);
         c.sampler.end = juce::jmax (c.sampler.start + 0.01f, num (ch, ids::sampleEnd, 0.01f, 1.0f, 1.0f));
         c.sampler.reverse = (bool) ch[ids::reverse];
