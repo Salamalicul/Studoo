@@ -58,6 +58,14 @@ namespace studoo
         double getPlayPosition() const      { return position.load(); }
         bool isSongMode() const             { return songModeFlag.load(); }
 
+        // --- Modo directo: lanzar patrones en directo (empiezan y paran en el siguiente compás) ---
+        static constexpr int numLiveSlots = 16;
+        void setLiveMode (bool on)          { liveMode.store (on); }
+        bool isLiveMode() const             { return liveMode.load(); }
+        void toggleLivePattern (int patternUid);
+        // 0 = apagado, 1 = sonando, 2 = va a empezar, 3 = va a parar
+        int getLiveState (int patternUid) const;
+
         // --- Sonar notas desde la interfaz o un teclado MIDI ------------------------
         void previewNote (int channelUid, int note, float velocity, double seconds);
         void setLiveChannel (int channelUid) { liveChannelUid.store (channelUid); }
@@ -69,6 +77,13 @@ namespace studoo
         // Hilo principal: recoge lo que se ha tocado desde la última vez
         std::vector<RecordedMidi> takeRecordedMidi();
         juce::MidiMessageCollector& getMidiCollector() { return midiCollector; }
+
+        // --- Lo que tocaste: el motor apunta todo lo que tocas en el teclado (aunque no grabes) ---
+        struct ScoreEvent { double seconds = 0.0; int note = 60; float velocity = 0.8f; bool on = true; };
+        void drainScoreLog();                                   // hilo principal (cada segundo o antes de leerlo)
+        const std::vector<ScoreEvent>& getScoreLog()            { drainScoreLog(); return scoreLog; }
+        void clearScoreLog()                                    { drainScoreLog(); scoreLog.clear(); }
+        double getClockSeconds() const                          { return clockSeconds.load(); }
 
         // --- Escuchar un sonido ya preparado (juegos de oído de Aprende) ----------------
         // Suena por encima de todo lo demás, una vez. Otro sonido corta al anterior.
@@ -137,7 +152,8 @@ namespace studoo
 
         void renderChunk (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs,
                           int outputOffset, int n);
-        void scheduleNote (ChannelRuntime&, int note, float velocity, int sampleOffset, juce::int64 lengthSamples);
+        void scheduleNote (ChannelRuntime&, int note, float velocity, int sampleOffset, juce::int64 lengthSamples,
+                           const NoteEvent* extras = nullptr);
         void collectEvents (const Snapshot&, double from, double to, int sampleOffset, double samplesPerStep);
         void collectPatternEvents (const Snapshot&, const PatternSnap&, double localFrom, double localTo,
                                    double localEnd, double globalShift, double segmentStart,
@@ -150,6 +166,13 @@ namespace studoo
         bool wasPlaying = false;
         bool lastSongMode = false;
         std::atomic<bool> exportingSong { false };
+        std::atomic<bool> liveMode { false };
+        struct LiveSlot { int uid = 0; double start = 0.0; bool starting = false, stopping = false; };
+        std::array<LiveSlot, numLiveSlots> liveSlots;              // solo el hilo de audio
+        std::array<std::atomic<int>, 32> liveCommands {};          // la interfaz pide encender/apagar (uid)
+        std::array<std::atomic<int>, numLiveSlots> liveShowUid {}, liveShowState {};   // para que la interfaz lo vea
+        double liveClock = 0.0;
+        void advanceLive (const Snapshot&, int n, double samplesPerStep, bool isPlaying);
 
         juce::CriticalSection lock;
         std::shared_ptr<const Snapshot> snapshot;
@@ -184,6 +207,7 @@ namespace studoo
         juce::AbstractFifo recordFifo { recordFifoSize };
         std::array<RecordedMidi, recordFifoSize> recordBuffer {};
         std::array<std::atomic<float>, 256> channelActivity {};
+        std::array<float, numMixerTracks> peakEnv {};        // controlador de picos: nivel de cada pista
         std::array<float, numMixerTracks> sidechainEnv {};   // seguidor del sidechain de cada pista
 
         SharedBuffer audition;            // sonido de los juegos de oído
@@ -195,6 +219,10 @@ namespace studoo
 
         juce::MidiMessageCollector midiCollector;
         juce::MidiBuffer liveMidi;
+        juce::AbstractFifo scoreFifo { 8192 };
+        std::vector<ScoreEvent> scoreFifoData = std::vector<ScoreEvent> (8192);
+        std::vector<ScoreEvent> scoreLog;                       // solo el hilo principal
+        std::atomic<double> clockSeconds { 0.0 };
 
         // Grabación
         juce::TimeSliceThread writerThread { "Studoo grabacion" };

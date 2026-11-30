@@ -19,6 +19,11 @@ namespace studoo
         double length = 1.0;
         int pitch = 60;
         float velocity = 0.8f;
+        float pan = 0.0f;      // -1..1
+        float fine = 0.0f;     // cents -100..100
+        float mod = 0.0f;      // 0..1 (abre el filtro del sinte)
+        bool slide = false;    // se desliza desde la nota anterior
+        bool hasExtras() const { return std::abs (pan) > 0.001f || std::abs (fine) > 0.01f || mod > 0.001f || slide; }
     };
 
     struct SynthParams
@@ -65,6 +70,7 @@ namespace studoo
         SynthParams synth;
         Bass808Params bass;
         SamplerParams sampler;
+        std::vector<int> layerIndexes;   // capas: otros canales (posición) que tocan las mismas notas
     };
 
     struct PatternSnap
@@ -114,6 +120,16 @@ namespace studoo
         std::array<float, numSends - 1> moreSendLevel {};
         bool sendOnly = false;      // solo suena por el envío (agrupar pistas en un "bus")
         bool limiter = false;
+        // Studoo 2.2
+        float flangerMix = 0.0f, phaserMix = 0.0f, modRate = 0.5f;
+        float stereoWidth = 1.0f;
+        float transAttack = 0.0f, transSustain = 0.0f;
+        float multiband = 0.0f;
+        float vocoderMix = 0.0f;
+        int vocoderSource = 0;      // 0 = sin vocoder
+        int peakTarget = 0;         // 0 = sin controlador de picos
+        int peakParam = 0;
+        float peakAmount = 0.0f;
     };
 
     struct LaneSnap

@@ -155,6 +155,8 @@ void AudioEngine::updateFromProject (const juce::ValueTree& state, SampleCache& 
             for (const auto& lane : newSnap->lanes)
                 needsDelay = needsDelay || (lane.target.kind == AutomationTarget::Kind::mixer && lane.target.index == t
                                             && lane.target.param == AutomationTarget::Param::delayMix);
+            for (const auto& src : newSnap->mixer)   // un controlador de picos que mueve el eco
+                needsDelay = needsDelay || (src.peakTarget == t && src.peakParam == 4 && src.peakAmount > 0.0f);
             if (needsDelay)
                 mixer[(size_t) t].ensureDelay();
             if (newSnap->mixer[(size_t) t].rhythmMode > 0)
@@ -610,13 +612,25 @@ void AudioEngine::releaseAllNotes()
     }
 }
 
-void AudioEngine::scheduleNote (ChannelRuntime& rt, int note, float velocity, int sampleOffset, juce::int64 lengthSamples)
+void AudioEngine::scheduleNote (ChannelRuntime& rt, int note, float velocity, int sampleOffset, juce::int64 lengthSamples,
+                                const NoteEvent* extras)
 {
     note = juce::jlimit (0, 127, note);
     sampleOffset = juce::jlimit (0, juce::jmax (0, currentChunkSize - 1), sampleOffset);
 
     if (rt.noteOffAt[(size_t) note] >= 0)
         rt.midi.addEvent (juce::MidiMessage::noteOff (1, note), sampleOffset);
+
+    // Ajustes de esta nota (panorama, afinación fina, modulación, deslizar): van justo antes de la nota
+    // como controles MIDI. Solo los entienden los instrumentos de Studoo (a los plugins no se les mandan).
+    if (extras != nullptr && extras->hasExtras() && rt.type != ChannelType::plugin)
+    {
+        auto cc = [] (float v01) { return juce::jlimit (0, 127, juce::roundToInt (v01 * 127.0f)); };
+        rt.midi.addEvent (juce::MidiMessage::controllerEvent (1, VoiceInstrument::ccPan, cc ((extras->pan + 1.0f) * 0.5f)), sampleOffset);
+        rt.midi.addEvent (juce::MidiMessage::controllerEvent (1, VoiceInstrument::ccFine, cc ((extras->fine + 100.0f) / 200.0f)), sampleOffset);
+        rt.midi.addEvent (juce::MidiMessage::controllerEvent (1, VoiceInstrument::ccMod, cc (extras->mod)), sampleOffset);
+        rt.midi.addEvent (juce::MidiMessage::controllerEvent (1, VoiceInstrument::ccSlide, extras->slide ? 127 : 0), sampleOffset);
+    }
 
     rt.midi.addEvent (juce::MidiMessage::noteOn (1, note, juce::jlimit (0.01f, 1.0f, velocity)), sampleOffset);
     rt.noteOffAt[(size_t) note] = sampleClock + sampleOffset + juce::jmax ((juce::int64) 1, lengthSamples);
@@ -656,9 +670,140 @@ void AudioEngine::collectPatternEvents (const Snapshot& snap, const PatternSnap&
 
                 const double noteLength = juce::jmin (note.length, localEnd - t);
                 const int offset = sampleOffset + (int) ((t + globalShift - segmentStart) * samplesPerStep);
-                scheduleNote (rt, note.pitch, note.velocity, offset, (juce::int64) (noteLength * samplesPerStep));
+                scheduleNote (rt, note.pitch, note.velocity, offset, (juce::int64) (noteLength * samplesPerStep), &note);
+                // Capas: los otros canales de la capa tocan la misma nota
+                for (int li : snap.channels[ci].layerIndexes)
+                    if (juce::isPositiveAndBelow (li, (int) runtimes.size()) && ! snap.channels[(size_t) li].muted)
+                        scheduleNote (*runtimes[(size_t) li], note.pitch, note.velocity, offset,
+                                      (juce::int64) (noteLength * samplesPerStep), &note);
             }
         }
+    }
+}
+
+// ============================================================================
+//  Modo directo
+// ============================================================================
+void AudioEngine::drainScoreLog()
+{
+    const auto scope = scoreFifo.read (scoreFifo.getNumReady());
+    scope.forEach ([this] (int index) { scoreLog.push_back (scoreFifoData[(size_t) index]); });
+    // Solo los últimos 10 minutos
+    const double now = clockSeconds.load();
+    size_t old = 0;
+    while (old < scoreLog.size() && scoreLog[old].seconds < now - 600.0)
+        ++old;
+    if (old > 0)
+        scoreLog.erase (scoreLog.begin(), scoreLog.begin() + (std::ptrdiff_t) old);
+}
+
+void AudioEngine::toggleLivePattern (int patternUid)
+{
+    if (patternUid <= 0)
+        return;
+    for (auto& c : liveCommands)
+    {
+        int expected = 0;
+        if (c.compare_exchange_strong (expected, patternUid))
+            return;
+    }
+}
+
+int AudioEngine::getLiveState (int patternUid) const
+{
+    for (int k = 0; k < numLiveSlots; ++k)
+        if (liveShowUid[(size_t) k].load() == patternUid)
+            return liveShowState[(size_t) k].load();
+    return 0;
+}
+
+void AudioEngine::advanceLive (const Snapshot& snap, int n, double samplesPerStep, bool isPlaying)
+{
+    // Lo que pide la interfaz: encender un patrón que no suena, o apagar uno que suena
+    for (auto& c : liveCommands)
+    {
+        const int uid = c.exchange (0);
+        if (uid == 0)
+            continue;
+        bool found = false;
+        for (auto& slot : liveSlots)
+            if (slot.uid == uid)
+            {
+                found = true;
+                if (slot.starting) slot = {};                 // aún no había empezado: se cancela
+                else               slot.stopping = ! slot.stopping;
+            }
+        if (! found)
+            for (auto& slot : liveSlots)
+                if (slot.uid == 0) { slot = { uid, 0.0, true, false }; break; }
+    }
+
+    auto patternIndex = [&snap] (int uid)
+    {
+        for (size_t i = 0; i < snap.patterns.size(); ++i)
+            if (snap.patterns[i].uid == uid) return (int) i;
+        return -1;
+    };
+
+    if (! isPlaying)
+    {
+        // Parado: lo pedido empieza en cuanto le des al play, todos a la vez
+        liveClock = 0.0;
+        for (auto& slot : liveSlots)
+        {
+            if (slot.stopping) slot = {};
+            slot.start = 0.0;
+        }
+    }
+    else
+    {
+        const double bar = juce::jmax (1, snap.stepsPerBar);
+        const double from = liveClock, to = from + n / samplesPerStep;
+        bool anyPlaying = false, anyPending = false;
+        for (auto& slot : liveSlots)
+        {
+            anyPlaying = anyPlaying || (slot.uid != 0 && ! slot.starting);
+            anyPending = anyPending || slot.starting || slot.stopping;
+        }
+        // Si no suena nada, lo nuevo empieza ya; si no, en el siguiente compás
+        const double boundary = anyPlaying ? std::ceil (from / bar - 1.0e-9) * bar : from;
+
+        auto collect = [&] (double a, double b, int offset)
+        {
+            if (b <= a) return;
+            for (auto& slot : liveSlots)
+            {
+                if (slot.uid == 0 || slot.starting)
+                    continue;
+                const int idx = patternIndex (slot.uid);
+                if (idx < 0) { slot = {}; continue; }   // el patrón se borró
+                collectPatternEvents (snap, snap.patterns[(size_t) idx], a - slot.start, b - slot.start, 1.0e12,
+                                      slot.start, a, offset, samplesPerStep);
+            }
+        };
+        if (anyPending && boundary < to)
+        {
+            collect (from, boundary, 0);
+            for (auto& slot : liveSlots)
+            {
+                if (slot.stopping)      slot = {};
+                else if (slot.starting) { slot.starting = false; slot.start = boundary; }
+            }
+            collect (boundary, to, (int) ((boundary - from) * samplesPerStep));
+        }
+        else
+        {
+            collect (from, to, 0);
+        }
+        liveClock = to;
+        position.store (std::fmod (liveClock, bar * 4.0));
+    }
+
+    for (int k = 0; k < numLiveSlots; ++k)
+    {
+        const auto& slot = liveSlots[(size_t) k];
+        liveShowUid[(size_t) k].store (slot.uid);
+        liveShowState[(size_t) k].store (slot.uid == 0 ? 0 : slot.starting ? 2 : slot.stopping ? 3 : 1);
     }
 }
 
@@ -823,9 +968,15 @@ void AudioEngine::renderChunk (const float* const* inputs, int numInputs, float*
         auto handle = [&] (int index)
         {
             const auto& e = previewEvents[(size_t) index];
-            for (auto& rt : runtimes)
-                if (rt->uid == e.channelUid)
-                    scheduleNote (*rt, e.note, e.velocity, 0, e.lengthSamples);
+            for (size_t k = 0; k < runtimes.size(); ++k)
+                if (runtimes[k]->uid == e.channelUid)
+                {
+                    scheduleNote (*runtimes[k], e.note, e.velocity, 0, e.lengthSamples);
+                    if (snap != nullptr && k < snap->channels.size())
+                        for (int li : snap->channels[k].layerIndexes)
+                            if (juce::isPositiveAndBelow (li, (int) runtimes.size()))
+                                scheduleNote (*runtimes[(size_t) li], e.note, e.velocity, 0, e.lengthSamples);
+                }
         };
         scope.forEach (handle);
     }
@@ -833,8 +984,21 @@ void AudioEngine::renderChunk (const float* const* inputs, int numInputs, float*
     // --- Teclado MIDI en directo ---------------------------------------------------------
     liveMidi.clear();
     midiCollector.removeNextBlockOfMessages (liveMidi, n);
+    clockSeconds.store ((double) (sampleClock + n) / sampleRate);
     if (! liveMidi.isEmpty())
     {
+        // Apunta lo que tocas (para "Recuperar lo que tocaste")
+        for (const auto meta : liveMidi)
+        {
+            const auto m = meta.getMessage();
+            if (! m.isNoteOnOrOff())
+                continue;
+            const ScoreEvent ev { (double) (sampleClock + meta.samplePosition) / sampleRate, m.getNoteNumber(),
+                                  m.getFloatVelocity(), m.isNoteOn() };
+            const auto scope = scoreFifo.write (1);
+            if (scope.blockSize1 > 0)      scoreFifoData[(size_t) scope.startIndex1] = ev;
+            else if (scope.blockSize2 > 0) scoreFifoData[(size_t) scope.startIndex2] = ev;
+        }
         const int liveUid = liveChannelUid.load();
         for (auto& rt : runtimes)
             if (rt->uid == liveUid)
@@ -868,7 +1032,11 @@ void AudioEngine::renderChunk (const float* const* inputs, int numInputs, float*
         }
     }
 
-    if (isPlaying)
+    if (! song && liveMode.load())
+    {
+        advanceLive (*snap, n, samplesPerStep, isPlaying);
+    }
+    else if (isPlaying)
     {
         double loopEnd = song ? snap->songLength : 16.0;
         if (! song && juce::isPositiveAndBelow (snap->currentPatternIndex, (int) snap->patterns.size()))
@@ -1013,6 +1181,43 @@ void AudioEngine::renderChunk (const float* const* inputs, int numInputs, float*
         auto& dest = mixer[(size_t) ch.mixer].getBuffer();
         dest.addFrom (0, 0, rt.buffer, 0, 0, n, gl);
         dest.addFrom (1, 0, rt.buffer, 1, 0, n, gr);
+    }
+
+    // --- Controlador de picos: el volumen de una pista mueve un control de otra ------------------
+    {
+        const float release = (float) std::exp (-(double) n / (0.12 * sampleRate));
+        for (int t = 1; t < numMixerTracks; ++t)
+        {
+            const auto& src = trackParams[(size_t) t];
+            if (src.peakTarget <= 0 || std::abs (src.peakAmount) < 0.01f)
+            {
+                peakEnv[(size_t) t] = 0.0f;
+                continue;
+            }
+            const auto& b = mixer[(size_t) t].getBuffer();
+            const float level = juce::jmin (1.0f, juce::jmax (b.getMagnitude (0, 0, n), b.getMagnitude (1, 0, n)) * 2.0f);
+            float& env = peakEnv[(size_t) t];
+            env = level > env ? level : env * release;
+            const float a = src.peakAmount, e = env;
+            auto& tp = trackParams[(size_t) src.peakTarget];
+            switch (src.peakParam)
+            {
+                case 0:  tp.volume *= a >= 0.0f ? (1.0f - a + a * e) : (1.0f + a * e); break;
+                case 1:  tp.filter = juce::jlimit (-1.0f, 1.0f, tp.filter + a * e); break;
+                case 2:  tp.pan = juce::jlimit (-1.0f, 1.0f, tp.pan + a * e); break;
+                case 3:  tp.reverbMix = juce::jlimit (0.0f, 1.0f, tp.reverbMix + a * e); break;
+                case 4:  tp.delayMix = juce::jlimit (0.0f, 1.0f, tp.delayMix + a * e); break;
+                default: tp.distortion = juce::jlimit (0.0f, 1.0f, tp.distortion + a * e); break;
+            }
+        }
+    }
+
+    // --- Vocoder: una pista (la voz) le da forma al sonido de otra (un sinte) -------------------
+    for (int t = 1; t < numMixerTracks; ++t)
+    {
+        const auto& tp = trackParams[(size_t) t];
+        if (tp.vocoderSource > 0 && tp.vocoderMix > 0.01f)
+            mixer[(size_t) t].applyVocoder (mixer[(size_t) tp.vocoderSource].getBuffer(), n, tp.vocoderMix);
     }
 
     // --- Sidechain: cada pista puede "agacharse" cuando suena otra (normalmente el bombo) -------

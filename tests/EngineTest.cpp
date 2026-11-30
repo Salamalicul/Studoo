@@ -697,6 +697,98 @@ int main (int argc, char* argv[])
                 check (fNo > 380.0 && fGlide < fNo * 0.8, "Sinte mono: con glide la nota se desliza (empieza más grave)");
                 check (crossings (withGlide, (int) (sampleRate * 1.0), 4410) > 400.0, "Sinte mono: al final llega a la nota nueva");
             }
+
+            // Tanda D: notas con panorama, afinación y deslizamiento; capas
+            {
+                auto crossings = [] (const juce::AudioBuffer<float>& b, int from, int len)
+                {
+                    int c = 0;
+                    for (int i = from + 1; i < from + len; ++i)
+                        c += (b.getSample (0, i - 1) < 0.0f) != (b.getSample (0, i) < 0.0f) ? 1 : 0;
+                    return c / 2.0 / (len / sampleRate);
+                };
+                auto renderNotes = [&] (std::function<void (Project&, juce::ValueTree)> setup, double seconds)
+                {
+                    Project p;
+                    auto synth = p.findChannelByType (ChannelType::synth);
+                    synth.setProperty (ids::wave, 2, nullptr);
+                    synth.setProperty (ids::sustain, 1.0f, nullptr);
+                    synth.setProperty (ids::cutoff, 18000.0f, nullptr);
+                    for (auto ch : p.channels()) if (ch != synth) ch.setProperty (ids::muted, true, nullptr);
+                    setup (p, synth);
+                    auto eOwned = std::make_unique<AudioEngine>();
+                    auto& e = *eOwned;
+                    e.prepare (sampleRate, blockSize);
+                    e.updateFromProject (p.getState(), cache);
+                    e.play();
+                    return renderSeconds (e, seconds);
+                };
+                auto left = renderNotes ([] (Project& p, juce::ValueTree s)
+                {
+                    auto n = p.addNote (p.getCurrentPattern(), s[ids::uid], 0.0, 4.0, 69);
+                    n.setProperty (ids::notePan, -1.0f, nullptr);
+                }, 0.3);
+                check (left.getRMSLevel (0, 0, 8000) > 0.01f && left.getRMSLevel (1, 0, 8000) < left.getRMSLevel (0, 0, 8000) * 0.05f,
+                       "Panorama por nota: la nota a la izquierda solo suena por la izquierda");
+                auto fine = renderNotes ([] (Project& p, juce::ValueTree s)
+                {
+                    auto n = p.addNote (p.getCurrentPattern(), s[ids::uid], 0.0, 8.0, 69);
+                    n.setProperty (ids::noteFine, 100.0f, nullptr);   // +1 semitono
+                }, 0.6);
+                check (std::abs (crossings (fine, 4410, 17640) - 466.2) < 8.0, "Afinación fina: +100 cents sube un semitono");
+                auto slid = renderNotes ([] (Project& p, juce::ValueTree s)
+                {
+                    p.addNote (p.getCurrentPattern(), s[ids::uid], 0.0, 4.0, 57);
+                    auto n = p.addNote (p.getCurrentPattern(), s[ids::uid], 4.0, 8.0, 69);
+                    n.setProperty (ids::slide, true, nullptr);
+                }, 1.2);
+                const int second = (int) (samplesPerStep * 4);
+                check (crossings (slid, second + 300, 1500) < 380.0 && crossings (slid, (int) (sampleRate * 1.0), 4410) > 420.0,
+                       "Nota deslizante: empieza en el tono de la anterior y llega a la suya");
+                auto layered = renderNotes ([] (Project& p, juce::ValueTree s)
+                {
+                    // El sinte está en mute, pero el 808 (que suena) es una capa de otro canal con notas
+                    auto bass = p.findChannelByType (ChannelType::bass808);
+                    bass.setProperty (ids::muted, false, nullptr);
+                    auto lead = p.addChannel (ChannelType::synth, "Capa", 9);
+                    lead.setProperty (ids::volume, 0.0f, nullptr);
+                    lead.setProperty (ids::layers, bass[ids::uid].toString(), nullptr);
+                    s.setProperty (ids::muted, true, nullptr);
+                    p.addNote (p.getCurrentPattern(), lead[ids::uid], 0.0, 4.0, 45);
+                }, 0.4);
+                check (layered.getRMSLevel (0, 0, 8000) > 0.02f, "Capas: las notas de un canal hacen sonar también sus capas");
+            }
+
+            // Modo directo: un patrón lanzado suena; al pararlo, se calla en el siguiente compás
+            {
+                Project p;
+                auto kick = p.findChannelByBuiltin ("builtin:kick");
+                const int patUid = p.getCurrentPatternUid();
+                for (int st = 0; st < 16; st += 2) p.setStep (p.getCurrentPattern(), kick[ids::uid], st, true);
+                auto other = p.addPattern ("Vacío");
+                p.setCurrentPattern (other[ids::uid]);   // el patrón actual está vacío: solo suena lo lanzado
+                auto eOwned = std::make_unique<AudioEngine>();
+                auto& e = *eOwned;
+                e.prepare (sampleRate, blockSize);
+                e.updateFromProject (p.getState(), cache);
+                auto silentNormal = (e.play(), renderSeconds (e, 0.3));
+                e.stop();
+                e.setLiveMode (true);
+                e.toggleLivePattern (patUid);
+                e.play();
+                auto launched = renderSeconds (e, 0.5);
+                check (silentNormal.getRMSLevel (0, 0, silentNormal.getNumSamples()) < 1.0e-4f
+                       && launched.getRMSLevel (0, 0, launched.getNumSamples()) > 0.02f && e.getLiveState (patUid) == 1,
+                       "Modo directo: el patrón lanzado suena");
+                e.toggleLivePattern (patUid);
+                auto stopping = renderSeconds (e, 0.2);
+                juce::ignoreUnused (stopping);
+                const bool waits = e.getLiveState (patUid) == 3;
+                renderSeconds (e, 2.0);   // pasa el final del compás (a 140 BPM, 1,7 s)
+                auto after = renderSeconds (e, 0.5);
+                check (waits && e.getLiveState (patUid) == 0 && after.getMagnitude (0, 0, after.getNumSamples()) < 0.01f,
+                       "Modo directo: al pararlo espera al compás y luego se calla");
+            }
         }
 
         // Tanda B: efectos avanzados de pista (autotune, puerta, EQ paramétrico, ritmo, maximizador)
@@ -803,6 +895,79 @@ int main (int argc, char* argv[])
             juce::ignoreUnused (d11);
             check (hot.getRMSLevel (0, 11025, 11025) > plain.getRMSLevel (0, 11025, 11025) * 2.0f
                    && hot.getMagnitude (0, 11025, 11025) < 0.95f, "Maximizador: más volumen sin pasar del máximo");
+
+            // Tanda D: flanger, phaser, transitorios, multibanda
+            auto diff = [] (const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b)
+            {
+                double d = 0.0;
+                for (int i = 0; i < juce::jmin (a.getNumSamples(), b.getNumSamples()); ++i)
+                    d += std::abs (a.getSample (0, i) - b.getSample (0, i));
+                return d / a.getNumSamples();
+            };
+            {
+                auto [ref, r0] = runTrack (base, 300.0, 0.3f, 0.5);
+                juce::ignoreUnused (r0);
+                const char* names[] = { "Flanger", "Phaser", "Multibanda", "Transitorios" };
+                for (int k = 0; k < 4; ++k)
+                {
+                    auto m = base;
+                    if (k == 0) m.flangerMix = 1.0f;
+                    if (k == 1) m.phaserMix = 1.0f;
+                    if (k == 2) m.multiband = 1.0f;
+                    if (k == 3) { m.transAttack = 1.0f; m.transSustain = -1.0f; }
+                    auto [o, dd] = runTrack (m, 300.0, 0.3f, 0.5);
+                    juce::ignoreUnused (dd);
+                    check (isFinite (o) && o.getMagnitude (0, 0, o.getNumSamples()) < 2.0f && diff (o, ref) > 0.002,
+                           (juce::String (names[k]) + ": cambia el sonido sin romperlo").toRawUTF8());
+                }
+            }
+            {
+                // Transitorios: un golpe seco con "Golpe" al máximo tiene el principio más fuerte que la cola
+                TransientShaper ts;
+                ts.prepare (sampleRate);
+                juce::AudioBuffer<float> hit (2, 8820);
+                for (int i = 0; i < hit.getNumSamples(); ++i)
+                {
+                    const float v = (i < 4410 ? 0.0f : 0.5f) * (float) std::sin (i * 0.05);
+                    hit.setSample (0, i, v); hit.setSample (1, i, v);
+                }
+                auto shaped = hit;
+                ts.process (shaped, shaped.getNumSamples(), 1.0f, 0.0f);
+                check (shaped.getMagnitude (0, 4410, 400) > hit.getMagnitude (0, 4410, 400) * 1.3f
+                       && shaped.getMagnitude (0, 8000, 800) < hit.getMagnitude (0, 8000, 800) * 1.15f,
+                       "Transitorios: sube el golpe y deja igual lo que sigue");
+            }
+            {
+                juce::AudioBuffer<float> st (2, 1000);
+                for (int i = 0; i < 1000; ++i) { st.setSample (0, i, 0.5f); st.setSample (1, i, -0.1f); }
+                auto mono = st;
+                widenStereo (mono, 1000, 0.0f);
+                auto wide = st;
+                widenStereo (wide, 1000, 2.0f);
+                check (std::abs (mono.getSample (0, 10) - mono.getSample (1, 10)) < 1.0e-5f
+                       && std::abs (wide.getSample (0, 10) - wide.getSample (1, 10)) > 0.6f,
+                       "Ancho estéreo: a 0 es mono, a 200% más separado");
+            }
+            {
+                // Vocoder: sin voz no suena; con voz, el sinte suena
+                Vocoder v;
+                v.prepare (sampleRate);
+                juce::AudioBuffer<float> synth (2, 22050), voice (2, 22050), silent (2, 22050);
+                silent.clear();
+                for (int i = 0; i < 22050; ++i)
+                {
+                    const float saw = (float) (2.0 * std::fmod (i * 110.0 / sampleRate, 1.0) - 1.0) * 0.3f;
+                    synth.setSample (0, i, saw); synth.setSample (1, i, saw);
+                    const float vo = 0.3f * (float) (std::sin (i * 0.06) * std::sin (i * 0.0007));
+                    voice.setSample (0, i, vo); voice.setSample (1, i, vo);
+                }
+                auto a = synth, b = synth;
+                v.process (a, silent, 22050, 1.0f);
+                v.reset();
+                v.process (b, voice, 22050, 1.0f);
+                check (a.getRMSLevel (0, 11025, 11025) < 0.002f && b.getRMSLevel (0, 11025, 11025) > 0.02f && isFinite (b),
+                       "Vocoder: el sinte solo suena cuando habla la voz");
+            }
         }
 
         // Multisample: cada nota usa el sample más cercano
