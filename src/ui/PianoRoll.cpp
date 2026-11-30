@@ -1354,6 +1354,156 @@ void PianoRoll::generateIdea (int kind)
     grid.repaint();
 }
 
+namespace
+{
+    struct Progression { const char* name; int degrees[4]; };
+    const Progression progressions[] = {
+        { "I - V - VI - IV (la del pop)",           { 0, 4, 5, 3 } },
+        { "VI - IV - I - V (emotiva)",              { 5, 3, 0, 4 } },
+        { "I - VI - IV - V (años 50)",              { 0, 5, 3, 4 } },
+        { "II - V - I - I (jazz)",                  { 1, 4, 0, 0 } },
+        { "I - IV - V - IV (rock)",                 { 0, 3, 4, 3 } },
+        { "I - VII - VI - VII (épica)",             { 0, 6, 5, 6 } },
+        { "I - VI - III - VII (trap oscuro)",       { 0, 5, 2, 6 } },
+        { "I - IV - VI - V (reggaetón)",            { 0, 3, 5, 4 } },
+        { "I - III - IV - IV (R&B)",                { 0, 2, 3, 3 } },
+        { "IV - V - III - VI (anime / J-pop)",      { 3, 4, 2, 5 } },
+    };
+}
+
+const juce::StringArray& PianoRoll::progressionNames()
+{
+    static const juce::StringArray names = []
+    {
+        juce::StringArray n;
+        for (auto& p : progressions) n.add (juce::String::fromUTF8 (p.name));
+        return n;
+    }();
+    return names;
+}
+
+void PianoRoll::chordProgression (int which)
+{
+    // Acordes por grados de la escala: cada número romano es un acorde (I = el de la nota base)
+    const int uid = getChannelUid();
+    if (uid == 0 || ! juce::isPositiveAndBelow (which, (int) std::size (progressions)))
+        return;
+    const int scaleType = getScaleType() > 0 ? getScaleType() : 1;   // sin escala: mayor
+    const int root = getScaleRoot();
+    const auto& iv = scales::intervals (scaleType);
+    const int n = (int) iv.size();
+    auto pitchOf = [&] (int degree)
+    {
+        const int oct = (int) std::floor ((double) degree / n);
+        return 48 + root + iv[(size_t) (((degree % n) + n) % n)] + 12 * oct;
+    };
+    const int bar = ctx.project.getStepsPerBar();
+    const int length = Project::getPatternLength (getPattern());
+    ctx.project.beginTransaction();
+    auto p = getPattern();
+    for (int i = p.getNumChildren(); --i >= 0;)
+        if (p.getChild (i).hasType (ids::NOTE) && (int) p.getChild (i)[ids::channel] == uid)
+            p.removeChild (i, ctx.project.um());
+    selection.clear();
+    for (int b = 0; b * bar < length; ++b)
+    {
+        const int degree = progressions[which].degrees[b % 4];
+        for (int k : { 0, 2, 4 })   // 1ª, 3ª y 5ª de la escala desde ese grado
+            selection.add (ctx.project.addNote (p, uid, b * bar, juce::jmin (bar, length - b * bar), pitchOf (degree + k), 0.75f));
+    }
+    grid.repaint();
+}
+
+void PianoRoll::strum (double stepsPerNote)
+{
+    // Cada acorde (notas que empiezan a la vez): de la más grave a la más aguda, un poquito más tarde cada una
+    auto notes = selectedOrAll();
+    std::map<double, std::vector<juce::ValueTree>> chords;
+    for (auto& n : notes)
+        chords[std::round ((double) n[ids::start] * 1000.0) / 1000.0].push_back (n);
+    const int length = Project::getPatternLength (getPattern());
+    ctx.project.beginTransaction();
+    for (auto& [start, chord] : chords)
+    {
+        if (chord.size() < 2) continue;
+        std::sort (chord.begin(), chord.end(), [] (const juce::ValueTree& a, const juce::ValueTree& b) { return (int) a[ids::pitch] < (int) b[ids::pitch]; });
+        for (size_t k = 1; k < chord.size(); ++k)
+        {
+            const double shift = stepsPerNote * (double) k;
+            const double newStart = juce::jmin ((double) length - 0.05, start + shift);
+            const double newLen = juce::jmax (0.1, (double) chord[k][ids::length] - (newStart - start));
+            chord[k].setProperty (ids::start, newStart, ctx.project.um());
+            chord[k].setProperty (ids::length, newLen, ctx.project.um());
+        }
+    }
+    grid.repaint();
+}
+
+void PianoRoll::flipTime()
+{
+    auto notes = selectedOrAll();
+    if (notes.isEmpty()) return;
+    double first = 1.0e9, last = 0.0;
+    for (auto& n : notes)
+    {
+        first = juce::jmin (first, (double) n[ids::start]);
+        last = juce::jmax (last, (double) n[ids::start] + (double) n[ids::length]);
+    }
+    ctx.project.beginTransaction();
+    for (auto& n : notes)
+        n.setProperty (ids::start, first + (last - ((double) n[ids::start] + (double) n[ids::length])), ctx.project.um());
+    grid.repaint();
+}
+
+void PianoRoll::flipPitch()
+{
+    auto notes = selectedOrAll();
+    if (notes.isEmpty()) return;
+    int lo = 127, hi = 0;
+    for (auto& n : notes) { lo = juce::jmin (lo, (int) n[ids::pitch]); hi = juce::jmax (hi, (int) n[ids::pitch]); }
+    ctx.project.beginTransaction();
+    for (auto& n : notes)
+        n.setProperty (ids::pitch, snapToScale (juce::jlimit (PianoRollGrid::lowestNote, PianoRollGrid::highestNote, lo + hi - (int) n[ids::pitch])),
+                       ctx.project.um());
+    grid.repaint();
+}
+
+void PianoRoll::invertChords (bool up)
+{
+    auto notes = selectedOrAll();
+    std::map<double, std::vector<juce::ValueTree>> chords;
+    for (auto& n : notes)
+        chords[std::round ((double) n[ids::start] * 1000.0) / 1000.0].push_back (n);
+    ctx.project.beginTransaction();
+    for (auto& [start, chord] : chords)
+    {
+        if (chord.size() < 2) continue;
+        auto cmp = [] (const juce::ValueTree& a, const juce::ValueTree& b) { return (int) a[ids::pitch] < (int) b[ids::pitch]; };
+        auto it = up ? std::min_element (chord.begin(), chord.end(), cmp) : std::max_element (chord.begin(), chord.end(), cmp);
+        const int p = (int) (*it)[ids::pitch] + (up ? 12 : -12);
+        if (p >= PianoRollGrid::lowestNote && p <= PianoRollGrid::highestNote)
+            it->setProperty (ids::pitch, p, ctx.project.um());
+    }
+    grid.repaint();
+}
+
+void PianoRoll::randomPitch()
+{
+    auto notes = selectedOrAll();
+    if (notes.isEmpty()) return;
+    const int scaleType = getScaleType() > 0 ? getScaleType() : 2;
+    juce::Random rnd;
+    ctx.project.beginTransaction();
+    for (auto& n : notes)
+    {
+        int p = (int) n[ids::pitch] + rnd.nextInt (13) - 6;
+        for (int k = 0; k < 12 && ! scales::contains (scaleType, getScaleRoot(), p); ++k)
+            ++p;
+        n.setProperty (ids::pitch, juce::jlimit (PianoRollGrid::lowestNote, PianoRollGrid::highestNote, p), ctx.project.um());
+    }
+    grid.repaint();
+}
+
 bool PianoRoll::handleKey (const juce::KeyPress& key)
 {
     const auto mods = key.getModifiers();
@@ -1421,6 +1571,20 @@ void PianoRoll::showToolsMenu()
     menu.addItem (54, txt ("Partir notas en trozos del ajuste"));
     menu.addItem (55, txt ("Deslizar (slide): activar o quitar"));
     menu.addItem (56, txt ("Ver las notas de otros canales (fantasma)"), true, showGhosts());
+    menu.addSeparator();
+    juce::PopupMenu prog, strumMenu, flip;
+    for (int i = 0; i < progressionNames().size(); ++i)
+        prog.addItem (400 + i, progressionNames()[i]);
+    menu.addSubMenu (txt ("Acordes por grados (progresión; borra las notas de este canal)"), prog);
+    strumMenu.addItem (60, txt ("Rasgueo rápido (como una guitarra)"));
+    strumMenu.addItem (61, txt ("Rasgueo lento (arpa)"));
+    menu.addSubMenu (txt ("Rasgueo (strum)"), strumMenu);
+    flip.addItem (62, txt ("Voltear en el tiempo (al revés)"));
+    flip.addItem (63, txt ("Voltear el tono (lo agudo pasa a grave)"));
+    flip.addItem (64, txt ("Invertir acordes hacia arriba"));
+    flip.addItem (65, txt ("Invertir acordes hacia abajo"));
+    flip.addItem (66, txt ("Tono al azar (dentro de la escala)"));
+    menu.addSubMenu (txt ("Voltear, invertir y al azar"), flip);
 
     juce::PopupMenu scale, root;
     const auto names = scaleNames();
@@ -1463,6 +1627,13 @@ void PianoRoll::showToolsMenu()
             case 54: splitNotes (0); break;
             case 55: toggleSlide(); break;
             case 56: st.setProperty (ids::ghostNotes, ! showGhosts(), nullptr); break;
+            case 60: strum (0.25); break;
+            case 61: strum (0.75); break;
+            case 62: flipTime(); break;
+            case 63: flipPitch(); break;
+            case 64: invertChords (true); break;
+            case 65: invertChords (false); break;
+            case 66: randomPitch(); break;
             case 30: exportMidi(); break;
             case 31: importMidi(); break;
             case 300: st.setProperty (ids::scaleLock, ! (bool) st.getProperty (ids::scaleLock, true), ctx.project.um()); break;
@@ -1471,6 +1642,10 @@ void PianoRoll::showToolsMenu()
                 {
                     ctx.project.beginTransaction();
                     st.setProperty (ids::scaleType, r - 100, ctx.project.um());
+                }
+                else if (r >= 400 && r < 400 + progressionNames().size())
+                {
+                    chordProgression (r - 400);
                 }
                 else if (r >= 200 && r < 212)
                 {
