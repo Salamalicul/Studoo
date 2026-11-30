@@ -454,6 +454,7 @@ namespace
             depth.setTextValueSuffix ("");
             depth.textFromValueFunction = [] (double v) { return juce::String ((int) (v * 200.0)) + "%"; };
             depth.setTextBoxStyle (juce::Slider::TextBoxRight, false, 50, 20);
+            depth.updateText();
             depth.onDragStart = [this] { ctx.project.beginTransaction(); };
             depth.onValueChange = [this] { lane.setProperty (ids::lfoDepth, depth.getValue(), ctx.project.um()); };
             for (auto* c2 : { (juce::Component*) &shapeBox, (juce::Component*) &rateBox, (juce::Component*) &depth })

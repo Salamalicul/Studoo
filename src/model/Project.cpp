@@ -481,6 +481,28 @@ void Project::nameChange (const juce::ValueTree& tree, const juce::Identifier& p
     if (undoManager.isPerformingUndoRedo() || transactionNamed)
         return;
     auto u = [] (const char* t) { return juce::String::fromUTF8 (t); };
+    // Nombre del control en español (si no está en la lista, el nombre interno)
+    auto prop = [&u] (const juce::Identifier& id) -> juce::String
+    {
+        static const std::pair<const char*, const char*> names[] = {
+            { "volume", "volumen" }, { "pan", "panorama" }, { "muted", "silencio" }, { "solo", "solo" }, { "name", "nombre" },
+            { "eqLow", "graves" }, { "eqMid", "medios" }, { "eqHigh", "agudos" }, { "compOn", "compresor" },
+            { "compThreshold", "umbral del compresor" }, { "compRatio", "ratio del compresor" }, { "delayMix", "eco" },
+            { "delayTime", "tiempo del eco" }, { "delayFeedback", "repeticiones del eco" }, { "reverbMix", "reverb" },
+            { "reverbSize", "tamaño de la reverb" }, { "trackFilter", "filtro" }, { "distortion", "distorsión" },
+            { "chorusMix", "chorus" }, { "sidechain", "sidechain" }, { "sendLevel", "envío" }, { "sendTo", "envío" },
+            { "limiter", "limitador" }, { "tuneAmount", "autotune" }, { "gateThreshold", "puerta" }, { "maximize", "maximizador" },
+            { "flangerMix", "flanger" }, { "phaserMix", "phaser" }, { "stereoWidth", "ancho" }, { "multiband", "multibanda" },
+            { "vocoderMix", "vocoder" }, { "cutoff", "filtro" }, { "resonance", "resonancia" }, { "attack", "ataque" },
+            { "decay", "caída" }, { "sustain", "sostenido" }, { "release", "relajación" }, { "wave", "onda" },
+            { "sample", "sample" }, { "root", "nota base" }, { "glide", "glide" }, { "drive", "distorsión" },
+            { "mixer", "pista del mezclador" }, { "length", "duración" }, { "start", "posición" }, { "pitch", "tono" },
+            { "velocity", "fuerza" }, { "layers", "capas" }, { "colour", "color" } };
+        for (auto& [id2, es] : names)
+            if (id == juce::Identifier (id2))
+                return u (es);
+        return id.toString();
+    };
     juce::String name;
     const auto type = tree.getType();
     const bool isProperty = property.isValid();
@@ -488,17 +510,17 @@ void Project::nameChange (const juce::ValueTree& tree, const juce::Identifier& p
     else if (type == ids::STEPSET)  name = u ("Pasos del secuenciador");
     else if (type == ids::CLIP)     name = isProperty ? u ("Bloque movido o cambiado") : added ? u ("Bloque añadido a la playlist") : u ("Bloque borrado");
     else if (type == ids::POINT || type == ids::LANE) name = u ("Automatización");
-    else if (type == ids::PATTERN)  name = isProperty ? u ("Patrón: ") + property.toString() : added ? u ("Patrón nuevo") : u ("Patrón borrado");
+    else if (type == ids::PATTERN)  name = isProperty ? u ("Patrón: ") + prop (property) : added ? u ("Patrón nuevo") : u ("Patrón borrado");
     else if (type == ids::MARKER)   name = u ("Marcador");
     else if (type == ids::CHANNEL)
-        name = isProperty ? tree[ids::name].toString() + ": " + property.toString()
+        name = isProperty ? tree[ids::name].toString() + ": " + prop (property)
                           : (added ? u ("Canal añadido: ") : u ("Canal borrado: ")) + tree[ids::name].toString();
     else if (type == ids::TRACK)
-        name = u ("Mezclador (") + tree[ids::name].toString() + "): " + property.toString();
+        name = u ("Mezclador (") + tree[ids::name].toString() + "): " + prop (property);
     else if (type == ids::PROJECT && property == ids::bpm)
         name = u ("Tempo (BPM)");
     else if (type == ids::PROJECT)
-        name = u ("Proyecto: ") + property.toString();
+        name = u ("Proyecto: ") + prop (property);
     if (name.isNotEmpty())
     {
         undoManager.setCurrentTransactionName (name);
