@@ -1,6 +1,21 @@
 ## 🎶 Studoo: tu estudio para hacer música y beats, en español
 
-### 🆕 Novedades de la versión 2.2: aún más como un estudio profesional
+### 🆕 Novedades de la versión 2.3: más sonidos y trabajar más rápido
+- 🗂️ **Playlist**: elige **varios bloques** a la vez (Ctrl + clic o Ctrl + arrastrar), muévelos juntos, **cópialos y pégalos** (Ctrl+C / Ctrl+V), **duplícalos** (Ctrl+B) y **corta** los bloques de patrón en dos.
+- 📈 **Automatización** con **curvas** (suave, escalón, rápida, lenta) y **LFO** (el control sube y baja solo, a ritmo).
+- 🎹 **Sampler** con **envolvente**, **filtro** y **bucle**.
+- 🔊 Ondas **Supersaw** y **3 osciladores** en el sintetizador, con **7 sonidos nuevos**.
+- 🥁 **Sinte de batería**: crea tu propio bombo, caja, hi-hat... girando ruedas.
+- 🥁 **4 kits nuevos** (Drum & Bass, Hyperpop, Rock y Tech house) con sus **bases**.
+- 🎼 **Piano roll**: **acordes por grados** (I - V - VI - IV...), **rasgueo**, **voltear**, **invertir acordes** y **tono al azar**.
+- 🎙️ **Escúchate con efectos** mientras grabas, **cuenta atrás** antes de grabar y **TAP** para encontrar el tempo.
+- 💾 **Presets de efectos**: 9 de serie (voz trap, voz pop, master final...) y guarda los tuyos.
+- 🕘 **Historial de cambios**: vuelve a cualquier momento con un clic.
+- 📦 **Exporta el proyecto con todos sus sonidos en un .zip** (y ábrelo en otro ordenador).
+- 🎨 **Colores de Studoo**: elige el color principal y el fondo.
+- 🎓 **Aprende**: 1 lección nueva y 6 palabras más en el diccionario.
+
+### Novedades de la versión 2.2: aún más como un estudio profesional
 - 🎛️ **Efectos nuevos** (botón **FX+** del mezclador): **flanger**, **phaser**, **ancho estéreo**, **transitorios** (golpe y cola), **compresor multibanda**, **vocoder** (la voz de robot) y **controlador de picos** (el volumen de una pista mueve un control de otra).
 - 🔌 **10 huecos de plugins VST3** por pista (antes 4).
 - 🎹 **Piano roll**: **notas fantasma** de colores (doble clic = ir a ese canal), **notas deslizantes (slide)**, **panorama, afinación fina y modulación de cada nota**, **generador de ideas** (melodía, bajo, acordes o arpegio en tu escala), **humanizar**, **unir** y **partir** notas.
