@@ -759,6 +759,48 @@ int main (int argc, char* argv[])
                 check (layered.getRMSLevel (0, 0, 8000) > 0.02f, "Capas: las notas de un canal hacen sonar también sus capas");
             }
 
+            // Tanda E: formas de curva, LFO y bloques cortados
+            {
+                juce::ValueTree lane (ids::LANE);
+                for (auto [t, v, sh] : { std::make_tuple (0.0, 0.0f, 2), std::make_tuple (16.0, 1.0f, 0) })
+                {
+                    juce::ValueTree pt (ids::POINT);
+                    pt.setProperty (ids::time, t, nullptr);
+                    pt.setProperty (ids::value, v, nullptr);
+                    pt.setProperty (ids::shape, sh, nullptr);
+                    lane.appendChild (pt, nullptr);
+                }
+                auto ls = LaneSnap::fromTree (lane);
+                check (ls.curveAt (8.0) < 0.01f && ls.curveAt (16.0) > 0.99f, "Curva en escalón: se queda quieta y salta al final");
+                lane.getChild (0).setProperty (ids::shape, 1, nullptr);
+                ls = LaneSnap::fromTree (lane);
+                check (std::abs (ls.curveAt (8.0) - 0.5f) < 0.01f && ls.curveAt (2.0) < 0.125f, "Curva suave: empieza despacio y pasa por el medio");
+                juce::ValueTree lfo (ids::LANE);
+                lfo.setProperty (ids::lfoShape, 1, nullptr);
+                lfo.setProperty (ids::lfoSteps, 16, nullptr);
+                lfo.setProperty (ids::lfoDepth, 0.4, nullptr);
+                auto lf = LaneSnap::fromTree (lfo);
+                check (std::abs (lf.localAt (4.0) - 0.9f) < 0.01f && std::abs (lf.localAt (12.0) - 0.1f) < 0.01f
+                       && std::abs (lf.localAt (16.0) - 0.5f) < 0.01f, "LFO: sube y baja alrededor del centro, una vuelta por compás");
+
+                // Un bloque de patrón cortado: el segundo trozo sigue desde la mitad del patrón
+                Project p;
+                auto kick = p.findChannelByBuiltin ("builtin:kick");
+                for (auto c : p.channels()) if (c != kick) c.setProperty (ids::muted, true, nullptr);
+                p.setStep (p.getCurrentPattern(), kick[ids::uid], 8, true);   // solo en el paso 9
+                p.playlist().removeAllChildren (nullptr);
+                auto clip = p.addClip ("pattern", p.getCurrentPatternUid(), 0, 0.0, 8.0, 8.0);   // empieza en la mitad
+                juce::ignoreUnused (clip);
+                p.getState().setProperty (ids::playMode, "song", nullptr);
+                auto eOwned = std::make_unique<AudioEngine>();
+                auto& e = *eOwned;
+                e.prepare (sampleRate, blockSize);
+                e.updateFromProject (p.getState(), cache);
+                e.play();
+                auto out = renderSeconds (e, 0.2);
+                check (out.getMagnitude (0, 0, 2000) > 0.1f, "Bloque cortado: el golpe del paso 9 suena al principio del trozo");
+            }
+
             // Modo directo: un patrón lanzado suena; al pararlo, se calla en el siguiente compás
             {
                 Project p;

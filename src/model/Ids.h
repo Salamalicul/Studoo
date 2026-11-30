@@ -178,7 +178,13 @@ namespace studoo::ids
     STUDOO_ID (collapsed)         // grupo plegado
     STUDOO_ID (layers)            // canal: otros canales que suenan a la vez con sus notas ("4,7,9")
     STUDOO_ID (crossfade)         // clip de audio: fundido cruzado automático con el clip anterior
-    STUDOO_ID (launchQuant)       // modo directo: los clips empiezan en el siguiente compás
+    STUDOO_ID (launchQuant)
+
+    // Studoo 2.3
+    STUDOO_ID (shape)             // punto de automatización: forma hasta el siguiente (0 recta, 1 suave, 2 escalón, 3 rápida, 4 lenta)
+    STUDOO_ID (lfoShape)          // automatización: LFO (0 apagado, 1 seno, 2 triángulo, 3 sierra, 4 cuadrada)
+    STUDOO_ID (lfoSteps)          // automatización: duración de una vuelta del LFO (pasos)
+    STUDOO_ID (lfoDepth)          // automatización: cuánto se mueve (0..0.5)       // modo directo: los clips empiezan en el siguiente compás
 
 #undef STUDOO_ID
 }

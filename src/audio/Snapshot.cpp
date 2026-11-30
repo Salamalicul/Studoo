@@ -354,16 +354,21 @@ std::shared_ptr<Snapshot> Snapshot::build (const juce::ValueTree& state)
             continue;
         }
 
-        for (auto p : lane)
-            ls.points.emplace_back (pos (p[ids::time]), num (p, ids::value, 0.0f, 1.0f, 0.5f));
+        {
+            auto curve = LaneSnap::fromTree (lane);
+            ls.points = std::move (curve.points);
+            ls.shapes = std::move (curve.shapes);
+            ls.lfoShape = curve.lfoShape;
+            ls.lfoSteps = curve.lfoSteps;
+            ls.lfoDepth = curve.lfoDepth;
+        }
         if (auto it = automationBlocks.find ((int) lane[ids::uid]); it != automationBlocks.end())
         {
             ls.blocks = it->second;
             std::sort (ls.blocks.begin(), ls.blocks.end(), [] (auto& a, auto& b) { return a.start < b.start; });
             if (ls.blocks.size() > 2000) ls.blocks.resize (2000);
         }
-        std::sort (ls.points.begin(), ls.points.end());
-        if (! ls.points.empty())
+        if (! ls.points.empty() || ls.lfoShape > 0)
         {
             if (ls.target.kind == AutomationTarget::Kind::project)
                 snap->tempoLane = (int) snap->lanes.size();
@@ -372,5 +377,26 @@ std::shared_ptr<Snapshot> Snapshot::build (const juce::ValueTree& state)
     }
 
     return snap;
+}
+
+LaneSnap LaneSnap::fromTree (const juce::ValueTree& lane)
+{
+    LaneSnap ls;
+    struct P { double t; float v; int shape; };
+    std::vector<P> list;
+    for (auto p : lane)
+        if (p.hasType (ids::POINT))
+            list.push_back ({ pos (p[ids::time]), num (p, ids::value, 0.0f, 1.0f, 0.5f),
+                              juce::jlimit (0, curves::numShapes - 1, (int) p.getProperty (ids::shape, 0)) });
+    std::stable_sort (list.begin(), list.end(), [] (const P& a, const P& b) { return a.t < b.t; });
+    for (auto& p : list)
+    {
+        ls.points.emplace_back (p.t, p.v);
+        ls.shapes.push_back (p.shape);
+    }
+    ls.lfoShape = juce::jlimit (0, 4, (int) lane.getProperty (ids::lfoShape, 0));
+    ls.lfoSteps = num (lane, ids::lfoSteps, 1.0f, 256.0f, 16.0f);
+    ls.lfoDepth = num (lane, ids::lfoDepth, 0.0f, 0.5f, 0.25f);
+    return ls;
 }
 }

@@ -2275,6 +2275,8 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress::spaceKey)               { toolbar->togglePlayStop(); return true; }
     if (currentView == View::pianoRoll && pianoRoll != nullptr && pianoRoll->handleKey (key))
         return true;
+    if (currentView == View::playlist && playlist != nullptr && playlist->handleKey (key))
+        return true;
     if (cmd && upper == 'Z' && mods.isShiftDown())     { project.getUndo().redo(); return true; }
     if (cmd && upper == 'Z')                           { project.getUndo().undo(); return true; }
     if (cmd && upper == 'Y')                           { project.getUndo().redo(); return true; }

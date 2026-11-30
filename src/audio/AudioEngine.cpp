@@ -841,8 +841,10 @@ void AudioEngine::collectEvents (const Snapshot& snap, double from, double to, i
         if (a >= b)
             continue;
 
-        collectPatternEvents (snap, snap.patterns[(size_t) clip.patternIndex], a - clip.start, b - clip.start,
-                              clip.length, clip.start, from, sampleOffset, samplesPerStep);
+        // 'offset': un bloque cortado empieza a mitad del patrón
+        const double off = clip.offset;
+        collectPatternEvents (snap, snap.patterns[(size_t) clip.patternIndex], a - clip.start + off, b - clip.start + off,
+                              clip.length + off, clip.start - off, from, sampleOffset, samplesPerStep);
     }
 }
 

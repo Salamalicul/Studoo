@@ -5,6 +5,7 @@
 #include "AppContext.h"
 #include "HelpButton.h"
 #include "Widgets.h"
+#include "audio/Snapshot.h"
 
 namespace studoo
 {
@@ -60,7 +61,8 @@ namespace studoo
         AppContext& ctx;
         HelpButton helpButton;
         juce::ComboBox laneBox;
-        juce::TextButton newButton, deleteButton;
+        juce::TextButton newButton, deleteButton, lfoButton;
+        void showLfoPanel();
         juce::Label infoLabel;
         AutomationEditor editor;
         juce::Rectangle<int> headerArea;

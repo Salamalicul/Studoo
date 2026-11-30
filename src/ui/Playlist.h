@@ -40,6 +40,11 @@ namespace studoo
         // Redibuja solo la franja de la raya verde (donde estaba y donde está)
         void updatePlayhead();
 
+        // Selección de varios bloques (Ctrl + clic o Ctrl + arrastrar en un hueco)
+        juce::Array<juce::ValueTree> selection;
+        bool handleKey (const juce::KeyPress&);
+        void splitClip (juce::ValueTree clip, double at);
+
     private:
         int lastPlayheadX = -1000;
         double xToSteps (float x) const;
@@ -49,7 +54,7 @@ namespace studoo
         juce::Rectangle<float> clipBounds (const juce::ValueTree& clip) const;
         double snap (double steps) const;
         void showAudioClipMenu (juce::ValueTree clip, double atSteps);
-        void showPatternClipMenu (juce::ValueTree clip);
+        void showPatternClipMenu (juce::ValueTree clip, double atSteps);
         void showTrackMenu (int track);
         void showRulerMenu (double atSteps);
         void renderPatternToAudio (juce::ValueTree clip);   // "Convertir a audio"
@@ -65,7 +70,10 @@ namespace studoo
         AppContext& ctx;
         Playlist& playlist;
         juce::ValueTree dragClip;
-        enum class DragMode { none, move, resize, trimStart, ruler, loop, automation } dragMode = DragMode::none;
+        enum class DragMode { none, move, resize, trimStart, ruler, loop, automation, select, groupMove } dragMode = DragMode::none;
+        juce::Rectangle<float> selectBox;
+        struct Moving { juce::ValueTree clip; double start; int track; };
+        std::vector<Moving> moving;
         double loopAnchor = 0.0;
         juce::ValueTree dragPoint;
         juce::ValueTree selectedLane();
@@ -94,6 +102,7 @@ namespace studoo
 
         juce::Component& getGridComponent()    { return grid; }
         juce::Component& getPatternSelector()  { return patternBox; }
+        bool handleKey (const juce::KeyPress& k) { return grid.handleKey (k); }
 
     private:
         void changeListenerCallback (juce::ChangeBroadcaster*) override;
