@@ -121,6 +121,12 @@ namespace studoo
         struct RecordingResult { juce::File file; double startSteps = 0.0, lengthSteps = 0.0; bool valid = false; };
         RecordingResult stopRecording();
         bool isRecording() const { return recording.load(); }
+        // Escucharte con efectos: lo que entra por el micrófono suena por esta pista del mezclador (0 = apagado)
+        void setMonitorTrack (int track)    { monitorTrack.store (juce::jlimit (0, numMixerTracks - 1, track)); }
+        int getMonitorTrack() const         { return monitorTrack.load(); }
+        // Cuenta atrás: suenan 'beats' clics antes de que empiece a sonar (y a grabar)
+        void startCountIn (int beats)       { countInBeats.store (juce::jlimit (0, 16, beats)); }
+        bool isCountingIn() const           { return countInLeft > 0 || countInBeats.load() > 0; }
         int getNumInputChannels() const { return numInputChannels; }
 
         // --- Exportación (sin tarjeta de sonido) ---------------------------------------
@@ -167,6 +173,9 @@ namespace studoo
         bool lastSongMode = false;
         std::atomic<bool> exportingSong { false };
         std::atomic<bool> liveMode { false };
+        std::atomic<int> monitorTrack { 0 }, countInBeats { 0 };
+        juce::int64 countInLeft = 0, countInBeatLength = 1;   // solo el hilo de audio
+        juce::int64 countInFirst = 0;
         struct LiveSlot { int uid = 0; double start = 0.0; bool starting = false, stopping = false; };
         std::array<LiveSlot, numLiveSlots> liveSlots;              // solo el hilo de audio
         std::array<std::atomic<int>, 32> liveCommands {};          // la interfaz pide encender/apagar (uid)

@@ -74,6 +74,27 @@ Toolbar::Toolbar (AppContext& c)
     positionLabel.setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
     positionLabel.setTooltip (txt ("Posición: compás . tiempo"));
 
+    addAndMakeVisible (tapButton);
+    tapButton.setButtonText ("TAP");
+    tapButton.setTooltip (txt ("Tap tempo: pulsa varias veces siguiendo el ritmo de una canción y Studoo pone ese BPM."));
+    tapButton.onClick = [this]
+    {
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        if (! taps.empty() && now - taps.back() > 2000.0)
+            taps.clear();   // más de 2 segundos sin tocar: empieza otra vez
+        taps.push_back (now);
+        if (taps.size() > 8)
+            taps.erase (taps.begin());
+        if (taps.size() >= 2)
+        {
+            const double avg = (taps.back() - taps.front()) / (double) (taps.size() - 1);
+            const double bpm = juce::jlimit (40.0, 250.0, std::round (60000.0 / avg));
+            ctx.project.beginTransaction();
+            ctx.project.getState().setProperty (ids::bpm, bpm, ctx.project.um());
+        }
+    };
+    makeNonFocusing (tapButton);
+
     addAndMakeVisible (metronomeButton);
     metronomeButton.setButtonText (txt ("Metrónomo"));
     metronomeButton.setClickingTogglesState (true);
@@ -269,6 +290,8 @@ void Toolbar::resized()
     bpmSlider.setBounds (area.removeFromLeft (84)); gap (10);
     positionLabel.setBounds (area.removeFromLeft (100)); gap (10);
     metronomeButton.setBounds (area.removeFromLeft (96));
+    tapButton.setVisible (! compact);
+    if (! compact) { gap (6); tapButton.setBounds (area.removeFromLeft (52)); }
 
     helpButton.setBounds (area.removeFromRight (28).withSizeKeepingCentre (26, 26));
     area.removeFromRight (8);

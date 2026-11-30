@@ -5,6 +5,7 @@
 #include "model/Templates.h"
 #include "model/MidiIO.h"
 #include "ui/Visualizer.h"
+#include "ui/HistoryPanel.h"
 
 namespace studoo
 {
@@ -319,6 +320,10 @@ MainComponent::MainComponent()
     options.filenameSuffix      = ".settings";
     options.osxLibrarySubFolder = "Application Support";
     settings = std::make_unique<juce::PropertiesFile> (options);
+    // Tema de colores (antes de crear las pantallas) y opciones de grabación
+    Colours::applyTheme (settings->getIntValue ("themeAccent", 0), settings->getIntValue ("themeBase", 0));
+    lookAndFeel.refreshColours();
+    engine.setMonitorTrack (settings->getBoolValue ("monitorFx", false) ? 7 : 0);
 
     pluginHost = std::make_unique<PluginHost> (*settings);
     pro::start (settings.get());
@@ -805,6 +810,24 @@ void MainComponent::showFileMenu()
     menu.addItem (17, txt ("Navegador de sonidos"), true, browserOpen);
     menu.addItem (51, txt ("Recuperar lo que tocaste (aunque no estuvieras grabando)"));
     menu.addItem (50, txt ("Visualizador y vídeo para redes..."));
+    menu.addItem (54, txt ("Historial de cambios..."));
+    menu.addItem (55, txt ("Exportar el proyecto con sus sonidos (.zip)..."));
+    {
+        juce::PopupMenu rec;
+        rec.addItem (52, txt ("Escucharme con efectos (pista 7 \"Voz\"; usa cascos)"), true, settings->getBoolValue ("monitorFx", false));
+        rec.addItem (53, txt ("Cuenta atrás de 1 compás antes de grabar"), true, settings->getBoolValue ("countIn", true));
+        menu.addSubMenu (txt ("Grabar"), rec);
+        juce::PopupMenu theme, accentMenu, baseMenu;
+        const char* accents[] = { "Naranja", "Azul", "Morado", "Verde", "Rosa", "Rojo" };
+        for (int i = 0; i < 6; ++i)
+            accentMenu.addItem (70 + i, txt (accents[i]), true, settings->getIntValue ("themeAccent", 0) == i);
+        const char* bases[] = { "Oscuro", "Negro", "Gris azulado" };
+        for (int i = 0; i < 3; ++i)
+            baseMenu.addItem (80 + i, txt (bases[i]), true, settings->getIntValue ("themeBase", 0) == i);
+        theme.addSubMenu (txt ("Color principal"), accentMenu);
+        theme.addSubMenu (txt ("Fondo"), baseMenu);
+        menu.addSubMenu (txt ("Colores de Studoo"), theme);
+    }
     menu.addSeparator();
     menu.addItem (7, txt ("Tutorial: tu primer beat"));
    #else
@@ -817,6 +840,24 @@ void MainComponent::showFileMenu()
     menu.addItem (15, txt ("Tocar con el teclado del ordenador (como un piano)"), true, typingPiano);
     menu.addItem (51, txt ("Recuperar lo que tocaste (aunque no estuvieras grabando)"));
     menu.addItem (50, txt ("Visualizador y vídeo para redes..."));
+    menu.addItem (54, txt ("Historial de cambios..."));
+    menu.addItem (55, txt ("Exportar el proyecto con sus sonidos (.zip)..."));
+    {
+        juce::PopupMenu rec;
+        rec.addItem (52, txt ("Escucharme con efectos (pista 7 \"Voz\"; usa cascos)"), true, settings->getBoolValue ("monitorFx", false));
+        rec.addItem (53, txt ("Cuenta atrás de 1 compás antes de grabar"), true, settings->getBoolValue ("countIn", true));
+        menu.addSubMenu (txt ("Grabar"), rec);
+        juce::PopupMenu theme, accentMenu, baseMenu;
+        const char* accents[] = { "Naranja", "Azul", "Morado", "Verde", "Rosa", "Rojo" };
+        for (int i = 0; i < 6; ++i)
+            accentMenu.addItem (70 + i, txt (accents[i]), true, settings->getIntValue ("themeAccent", 0) == i);
+        const char* bases[] = { "Oscuro", "Negro", "Gris azulado" };
+        for (int i = 0; i < 3; ++i)
+            baseMenu.addItem (80 + i, txt (bases[i]), true, settings->getIntValue ("themeBase", 0) == i);
+        theme.addSubMenu (txt ("Color principal"), accentMenu);
+        theme.addSubMenu (txt ("Fondo"), baseMenu);
+        menu.addSubMenu (txt ("Colores de Studoo"), theme);
+    }
     menu.addItem (17, txt ("Navegador de sonidos (F4)"), true, browserOpen);
     menu.addItem (9, txt ("Abrir la carpeta de proyectos"));
    #endif
@@ -905,6 +946,34 @@ void MainComponent::showFileMenu()
                 break;
             case 30: proScreen.show ({}); break;
             case 50: showVisualizer(); break;
+            case 52:
+            {
+                const bool on = ! settings->getBoolValue ("monitorFx", false);
+                settings->setValue ("monitorFx", on);
+                settings->saveIfNeeded();
+                engine.setMonitorTrack (on ? 7 : 0);
+                setStatus (on ? txt ("Te escuchas por la pista 7 (Voz) con sus efectos. Usa cascos para que no se acople.")
+                              : txt ("Ya no te escuchas por los altavoces."));
+                break;
+            }
+            case 53:
+                settings->setValue ("countIn", ! settings->getBoolValue ("countIn", true));
+                settings->saveIfNeeded();
+                break;
+            case 54: showHistory(); break;
+            case 55: exportZip(); break;
+            case 70: case 71: case 72: case 73: case 74: case 75:
+            case 80: case 81: case 82:
+            {
+                settings->setValue (r >= 80 ? "themeBase" : "themeAccent", r >= 80 ? r - 80 : r - 70);
+                settings->saveIfNeeded();
+                Colours::applyTheme (settings->getIntValue ("themeAccent", 0), settings->getIntValue ("themeBase", 0));
+                lookAndFeel.refreshColours();
+                sendLookAndFeelChange();
+                repaint();
+                showMessage (txt ("Colores de Studoo"), txt ("Listo. Algunos botones cambiarán del todo al volver a abrir Studoo."));
+                break;
+            }
             case 51: recoverPlayed(); break;
             case 12:
                 settings->setValue ("autoUpdate", ! settings->getBoolValue ("autoUpdate", true));
@@ -959,6 +1028,64 @@ void MainComponent::recoverPlayed()
     showView (View::pianoRoll);
     setStatus (txt ("Lo último que tocaste está en el patrón \"Lo que tocaste\" (canal ") + ch[ids::name].toString()
                + txt ("). Usa Cuantizar si quieres que quede justo a tiempo."));
+}
+
+void MainComponent::showHistory()
+{
+    auto panel = std::make_unique<HistoryPanel> (*ctx);
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (panel.release());
+    options.dialogTitle = txt ("Historial");
+    options.dialogBackgroundColour = Colours::panel;
+    options.componentToCentreAround = this;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = false;
+    options.resizable = true;
+    options.launchAsync();
+}
+
+void MainComponent::exportZip()
+{
+    auto start = [this] (juce::File f)
+    {
+        storePluginStates();
+        juce::String error;
+        if (! project.exportZip (f, error))
+        {
+            showMessage (txt ("No se pudo exportar"), error);
+            return;
+        }
+       #if JUCE_ANDROID
+        shareFile (f);
+       #else
+        showMessage (txt ("¡Proyecto exportado!"), txt ("Se ha guardado con todos sus sonidos en:\n") + f.getFullPathName()
+                                                        + txt ("\n\nPara abrirlo en otro ordenador: Abrir proyecto y elige este .zip."));
+       #endif
+    };
+   #if JUCE_ANDROID
+    start (getStudooFolder ("Exportados").getNonexistentChildFile (juce::File::createLegalFileName (project.getDisplayName()), ".zip"));
+   #else
+    chooser = std::make_unique<juce::FileChooser> (txt ("Exportar proyecto con sus sonidos"),
+                                                   getStudooFolder ("Exportados").getChildFile (project.getDisplayName() + ".zip"), "*.zip");
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [start] (const juce::FileChooser& fc)
+    {
+        auto f = fc.getResult();
+        if (f != juce::File())
+            start (f.withFileExtension (".zip"));
+    });
+   #endif
+}
+
+bool MainComponent::loadProjectOrZip (const juce::File& f, juce::String& error)
+{
+    if (! f.hasFileExtension ("zip"))
+        return project.loadFromFile (f, error);
+    // Un .zip de Studoo: se descomprime en la carpeta de proyectos y se abre el proyecto que trae
+    auto folder = getStudooFolder ("Proyectos").getNonexistentChildFile (f.getFileNameWithoutExtension(), {}, false);
+    const auto studoo = Project::extractZip (f, folder, error);
+    return studoo.existsAsFile() && project.loadFromFile (studoo, error);
 }
 
 void MainComponent::showVisualizer()
@@ -1099,7 +1226,7 @@ void MainComponent::openProject()
 
     checkUnsavedThen ([this]
     {
-        chooser = std::make_unique<juce::FileChooser> (txt ("Abrir proyecto de Studoo"), getStudooFolder ("Proyectos"), "*.studoo");
+        chooser = std::make_unique<juce::FileChooser> (txt ("Abrir proyecto de Studoo"), getStudooFolder ("Proyectos"), "*.studoo;*.zip");
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [this] (const juce::FileChooser& fc)
         {
@@ -1110,7 +1237,7 @@ void MainComponent::openProject()
             engine.clearAllPlugins();
             PluginWindows::closeAll();
             juce::String error;
-            if (project.loadFromFile (f, error))
+            if (loadProjectOrZip (f, error))
                 setStatus (txt ("Proyecto abierto: ") + f.getFileName());
             else
                 showMessage (txt ("No se pudo abrir"), error);
@@ -1440,7 +1567,11 @@ void MainComponent::toggleRecording()
         return;
     }
     if (! engine.isPlaying())
+    {
+        if (settings->getBoolValue ("countIn", true))
+            engine.startCountIn (juce::jlimit (2, 7, (int) project.getState().getProperty (ids::timeSigNum, 4)));
         engine.play();
+    }
     setStatus (txt ("GRABANDO... Pulsa R o el círculo rojo para terminar."));
 }
 
@@ -1686,7 +1817,7 @@ void MainComponent::shareFile (const juce::File& file)
 
 void MainComponent::importProject()
 {
-    chooser = std::make_unique<juce::FileChooser> (txt ("Importar un proyecto de Studoo"), juce::File(), "*.studoo");
+    chooser = std::make_unique<juce::FileChooser> (txt ("Importar un proyecto de Studoo"), juce::File(), "*.studoo;*.zip");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this] (const juce::FileChooser& fc)
     {
@@ -1697,7 +1828,7 @@ void MainComponent::importProject()
         {
             engine.stop();
             juce::String error;
-            if (project.loadFromFile (f, error))
+            if (loadProjectOrZip (f, error))
                 setStatus (txt ("Proyecto importado: ") + f.getFileNameWithoutExtension());
             else
                 showMessage (txt ("No se pudo abrir"), error);

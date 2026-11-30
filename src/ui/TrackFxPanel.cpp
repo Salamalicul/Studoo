@@ -1,5 +1,6 @@
 #include "TrackFxPanel.h"
 #include "model/Scales.h"
+#include "model/FxPresets.h"
 
 namespace studoo
 {
@@ -138,6 +139,13 @@ TrackFxPanel::TrackFxPanel (AppContext& c, int trackIndex) : ctx (c), index (tra
                                     (juce::Component*) peakParam, (juce::Component*) peakAmount })
             c->setEnabled (false);
 
+    addAndMakeVisible (presetButton);
+    presetButton.setButtonText (txt ("Presets de efectos"));
+    presetButton.setTooltip (txt ("Carga una cadena de efectos ya preparada (voz trap, voz pop, master...) o guarda la tuya "
+                                  "para usarla en otras canciones."));
+    presetButton.onClick = [this] { showPresetMenu(); };
+    makeNonFocusing (presetButton);
+
     ctx.engine.setPitchAnalysis (index, true);
     startTimerHz (12);
     setSize (pad * 3 + 8 * knobW + rightW, 470);
@@ -212,6 +220,7 @@ void TrackFxPanel::timerCallback()
 void TrackFxPanel::resized()
 {
     auto area = getLocalBounds().reduced (pad);
+    presetButton.setBounds (area.withHeight (22).removeFromRight (170).translated (0, -6));
     area.removeFromTop (rowGap);   // título
     // Columna derecha: modulación, dinámica, vocoder, controlador de picos
     {
@@ -428,5 +437,49 @@ void AnalyzerPanel::paint (juce::Graphics& g)
     spectrum.closeSubPath();
     g.setGradientFill (juce::ColourGradient (Colours::accent.withAlpha (0.8f), 0.0f, r.getY(), Colours::accent.withAlpha (0.15f), 0.0f, r.getBottom(), false));
     g.fillPath (spectrum);
+}
+}
+
+namespace studoo
+{
+void TrackFxPanel::showPresetMenu()
+{
+    juce::PopupMenu menu, builtIn, mine;
+    const auto names = fxpresets::builtInNames();
+    for (int i = 0; i < names.size(); ++i)
+        builtIn.addItem (100 + i, names[i]);
+    menu.addSubMenu (txt ("Presets de Studoo"), builtIn);
+    const auto files = fxpresets::userPresets();
+    for (int i = 0; i < files.size(); ++i)
+        mine.addItem (200 + i, files[i].getFileNameWithoutExtension());
+    if (files.isEmpty())
+        mine.addItem (-1, txt ("(todavía no has guardado ninguno)"), false);
+    menu.addSubMenu (txt ("Mis presets"), mine);
+    menu.addSeparator();
+    menu.addItem (1, txt ("Guardar los efectos de esta pista como preset..."));
+    menu.addItem (2, txt ("Quitar todos los efectos de esta pista"));
+    juce::Component::SafePointer<TrackFxPanel> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetButton), [safe, files] (int r)
+    {
+        if (safe == nullptr || r <= 0)
+            return;
+        auto& project = safe->ctx.project;
+        auto track = safe->track;
+        if (r == 1)
+        {
+            askForText (txt ("Guardar preset"), txt ("Nombre del preset (por ejemplo: Mi voz):"), txt ("Mi voz"), [track] (const juce::String& name)
+            {
+                juce::String error;
+                if (! fxpresets::save (track, name.trim(), error))
+                    juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle (txt ("Preset")).withMessage (error).withButton ("OK"), nullptr);
+            });
+            return;
+        }
+        project.beginTransaction();
+        if (r == 2)                              fxpresets::clearEffects (track, project.um());
+        else if (r >= 100 && r < 200)            fxpresets::applyBuiltIn (track, r - 100, project.um());
+        else if (r >= 200 && r - 200 < files.size()) fxpresets::load (track, files[r - 200], project.um());
+        safe->repaint();
+    });
 }
 }

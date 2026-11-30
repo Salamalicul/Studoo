@@ -42,6 +42,7 @@ set(STUDOO_ENGINE_SOURCES
     src/model/Project.cpp
     src/model/GenreBeats.cpp
     src/model/Templates.cpp
+    src/model/FxPresets.cpp
     src/model/MidiIO.cpp
     src/audio/AudioEngine.cpp
     src/audio/DrumSounds.cpp
@@ -80,6 +81,7 @@ target_sources(Studoo PRIVATE
     src/ui/TrackFxPanel.cpp
     src/ui/Visualizer.cpp
     src/ui/DrumSynth.cpp
+    src/ui/HistoryPanel.cpp
     src/ui/Browser.cpp
     src/ui/AudioEditor.cpp
     src/ui/AutomationView.cpp

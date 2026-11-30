@@ -112,7 +112,9 @@ namespace
             ids::flangerMix, ids::phaserMix, ids::modRate, ids::stereoWidth, ids::transAttack, ids::transSustain, ids::multiband,
             ids::vocoderMix, ids::vocoderSource, ids::peakTarget, ids::peakParam, ids::peakAmount, ids::notePan, ids::noteFine,
             ids::noteMod, ids::slide, ids::ghostNotes, ids::layers, juce::Identifier ("pluginDesc9"), juce::Identifier ("tgroup3"),
-            juce::Identifier ("tfold2"), juce::Identifier ("tname1") };
+            juce::Identifier ("tfold2"), juce::Identifier ("tname1"),
+            ids::shape, ids::lfoShape, ids::lfoSteps, ids::lfoDepth, ids::smpAttack, ids::smpDecay, ids::smpSustain, ids::smpRelease,
+            ids::smpCutoff, ids::smpReso, ids::smpLoop, ids::unison };
 
         // Recorre todo el árbol y cambia, borra o duplica cosas al azar
         std::function<void (juce::ValueTree)> mutate = [&] (juce::ValueTree t)

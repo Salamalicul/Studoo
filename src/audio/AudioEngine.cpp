@@ -959,7 +959,24 @@ void AudioEngine::renderChunk (const float* const* inputs, int numInputs, float*
     if (requested >= 0.0)
         releaseAllNotes();
 
-    const bool isPlaying = playing.load();
+    // Cuenta atrás: unos clics de metrónomo antes de empezar (el transporte espera)
+    if (const int beats = countInBeats.exchange (0); beats > 0 && snapshot != nullptr)
+    {
+        countInBeatLength = juce::jmax ((juce::int64) 1, (juce::int64) (sampleRate * 60.0 / snapshot->bpm));
+        countInLeft = beats * countInBeatLength;
+        countInFirst = beats;
+    }
+    if (countInLeft > 0 && playing.load())
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            const auto left = countInLeft - i;
+            if (left > 0 && left % countInBeatLength == 0)
+                metronome.trigger (left / countInBeatLength == countInFirst, i);   // el primero, más fuerte
+        }
+        countInLeft = juce::jmax ((juce::int64) 0, countInLeft - n);
+    }
+    const bool isPlaying = playing.load() && countInLeft <= 0;
     if (wasPlaying && ! isPlaying)
         releaseAllNotes();
     wasPlaying = isPlaying;
@@ -1183,6 +1200,16 @@ void AudioEngine::renderChunk (const float* const* inputs, int numInputs, float*
         auto& dest = mixer[(size_t) ch.mixer].getBuffer();
         dest.addFrom (0, 0, rt.buffer, 0, 0, n, gl);
         dest.addFrom (1, 0, rt.buffer, 1, 0, n, gr);
+    }
+
+    // --- Escucharte con efectos: el micrófono entra en su pista del mezclador ------------------------
+    if (const int mon = monitorTrack.load(); mon > 0 && inputs != nullptr && numInputs > 0 && inputs[0] != nullptr)
+    {
+        auto& dest = mixer[(size_t) mon].getBuffer();
+        const float* inL = inputs[0] + outputOffset;
+        const float* inR = (numInputs > 1 && inputs[1] != nullptr ? inputs[1] : inputs[0]) + outputOffset;
+        dest.addFrom (0, 0, inL, n);
+        dest.addFrom (1, 0, inR, n);
     }
 
     // --- Controlador de picos: el volumen de una pista mueve un control de otra ------------------

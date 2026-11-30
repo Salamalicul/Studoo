@@ -48,7 +48,8 @@ namespace studoo
         juce::Label bpmLabel;
         juce::Slider bpmSlider;
         juce::Label positionLabel;
-        juce::TextButton metronomeButton;
+        juce::TextButton metronomeButton, tapButton;
+        std::vector<double> taps;   // momentos (ms) de los últimos toques en TAP
         Knob volumeKnob { "Volumen", txt ("Volumen general (Master)") };
         juce::TextButton audioButton, pluginsButton;
         HelpButton helpButton;
