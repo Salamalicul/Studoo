@@ -1,6 +1,7 @@
 #include "Playlist.h"
 #include "HelpTexts.h"
 #include "AudioEditor.h"
+#include "audio/Snapshot.h"
 
 namespace studoo
 {
@@ -13,7 +14,8 @@ PlaylistGrid::PlaylistGrid (AppContext& c, Playlist& p) : ctx (c), playlist (p)
     setTooltip (txt ("Clic en un hueco: colocar el patrón elegido arriba. Arrastra un bloque: moverlo. Borde derecho: "
                      "alargarlo. Clic derecho: borrar y más opciones (hacer único, convertir a audio). Doble clic: editar el patrón. "
                      "Clic en la regla: mover el cursor; clic derecho en la regla: marcadores. Clic en el nombre de una pista: "
-                     "renombrarla o agruparla.\n"
+                     "renombrarla o agruparla. Ctrl + clic o Ctrl + arrastrar: seleccionar varios bloques (luego muévelos, "
+                     "Supr los borra, Ctrl+C / Ctrl+V copian y pegan en el cursor, Ctrl+B los duplica).\n"
                      "Grabaciones: arrastra el borde izquierdo para quitar el principio. Clic derecho (o mantener pulsado): "
                      "cortar, duplicar, volumen y fundidos."));
     makeNonFocusing (*this);
@@ -395,37 +397,32 @@ void PlaylistGrid::paint (juce::Graphics& g)
         auto body = r.withTrimmedTop (17.0f).reduced (3.0f, 2.0f);
         if (autoBlock)
         {
-            // La curva del bloque (su tiempo empieza al principio del bloque)
-            juce::Array<juce::ValueTree> points;
-            for (auto p : blockLane) points.add (p);
-            std::sort (points.begin(), points.end(), [] (const juce::ValueTree& a, const juce::ValueTree& b)
-                       { return (double) a[ids::time] < (double) b[ids::time]; });
+            // La curva del bloque (su tiempo empieza al principio del bloque), con sus formas y el LFO
+            const auto curveSnap = LaneSnap::fromTree (blockLane);
             const double start = clip[ids::start], len = clip[ids::length];
-            juce::Path curve;
-            auto yFor = [&body] (float v) { return body.getBottom() - juce::jlimit (0.0f, 1.0f, v) * body.getHeight(); };
-            bool started = false;
-            for (auto& p : points)
+            if (! curveSnap.points.empty() || curveSnap.lfoShape > 0)
             {
-                const double t = juce::jmin ((double) p[ids::time], len);
-                const float x = stepsToX (start + t), y = yFor (p[ids::value]);
-                if (! started) { curve.startNewSubPath (body.getX(), y); started = true; }
-                curve.lineTo (x, y);
-            }
-            if (started)
-            {
-                curve.lineTo (body.getRight(), yFor (points.getLast()[ids::value]));
+                juce::Path curve;
+                for (float x = body.getX(); x <= body.getRight(); x += 2.0f)
+                {
+                    const double t = juce::jlimit (0.0, len, xToSteps (x) - start);
+                    const float y = body.getBottom() - juce::jlimit (0.0f, 1.0f, curveSnap.localAt (t)) * body.getHeight();
+                    if (x == body.getX()) curve.startNewSubPath (x, y);
+                    else                  curve.lineTo (x, y);
+                }
                 g.setColour (colour.brighter (0.4f));
                 g.strokePath (curve, juce::PathStrokeType (1.6f));
             }
         }
         else if (! audio)
         {
-            // Mini vista de los pasos y notas del patrón
+            // Mini vista de los pasos y notas del patrón (si el bloque está cortado, empieza en su 'offset')
             auto pattern = ctx.project.findPattern (clip[ids::ref]);
             const double len = Project::getPatternLength (pattern);
+            const double clipLen = clip[ids::length], off = clip.getProperty (ids::offset, 0.0);
             g.setColour (colour.brighter (0.6f).withAlpha (0.9f));
             const int channels = juce::jmax (1, ctx.project.channels().getNumChildren());
-            for (double rep = 0.0; rep < (double) clip[ids::length]; rep += len)
+            for (double rep = 0.0; rep - off < clipLen; rep += len)
                 for (auto item : pattern)
                 {
                     const int row = ctx.project.getChannelIndex (item[ids::channel]);
@@ -434,14 +431,19 @@ void PlaylistGrid::paint (juce::Graphics& g)
                     {
                         const auto data = item[ids::data].toString();
                         for (int s = 0; s < juce::jmin (data.length(), (int) len); ++s)
-                            if (data[s] == '1' && rep + s < (double) clip[ids::length])
-                                g.fillRoundedRectangle (r.getX() + 3.0f + (float) ((rep + s) * pps), y,
+                        {
+                            const double at = rep + s - off;
+                            if (data[s] == '1' && at >= 0.0 && at < clipLen)
+                                g.fillRoundedRectangle (r.getX() + 3.0f + (float) (at * pps), y,
                                                         juce::jmax (1.5f, (float) pps - 1.0f), 2.2f, 1.0f);
+                        }
                     }
-                    else if (item.hasType (ids::NOTE) && rep + (double) item[ids::start] < (double) clip[ids::length])
+                    else if (item.hasType (ids::NOTE))
                     {
-                        g.fillRoundedRectangle (r.getX() + 3.0f + (float) ((rep + (double) item[ids::start]) * pps), y,
-                                                juce::jmax (2.0f, (float) ((double) item[ids::length] * pps) - 1.0f), 2.2f, 1.0f);
+                        const double at = rep + (double) item[ids::start] - off;
+                        if (at >= 0.0 && at < clipLen)
+                            g.fillRoundedRectangle (r.getX() + 3.0f + (float) (at * pps), y,
+                                                    juce::jmax (2.0f, (float) ((double) item[ids::length] * pps) - 1.0f), 2.2f, 1.0f);
                     }
                 }
         }
@@ -488,6 +490,23 @@ void PlaylistGrid::paint (juce::Graphics& g)
         }
     }
 
+    // Bloques seleccionados y rectángulo de selección
+    for (int i = selection.size(); --i >= 0;)
+        if (! selection[i].getParent().isValid())
+            selection.remove (i);   // se borró (por ejemplo, con Ctrl+Z)
+    for (auto& c : selection)
+    {
+        g.setColour (juce::Colours::white);
+        g.drawRoundedRectangle (clipBounds (c).reduced (0.5f), 6.0f, 2.0f);
+    }
+    if (dragMode == DragMode::select)
+    {
+        g.setColour (juce::Colours::white.withAlpha (0.08f));
+        g.fillRect (selectBox);
+        g.setColour (juce::Colours::white.withAlpha (0.6f));
+        g.drawRect (selectBox, 1.0f);
+    }
+
     // Fila de automatización: la curva elegida en la pestaña Automatización
     {
         auto area = automationArea();
@@ -507,20 +526,19 @@ void PlaylistGrid::paint (juce::Graphics& g)
             g.setColour (Colours::accent);
             g.setFont (Fonts::regular (10.0f));
             g.drawText (ctx.project.describeTarget (target), area.reduced (6.0f, 2.0f).withHeight (14.0f), juce::Justification::centredLeft);
-            juce::Array<juce::ValueTree> points;
-            for (auto p : lane) points.add (p);
-            std::sort (points.begin(), points.end(), [] (const juce::ValueTree& a, const juce::ValueTree& b)
-                       { return (double) a[ids::time] < (double) b[ids::time]; });
+            const auto curveSnap = LaneSnap::fromTree (lane);
             juce::Path curve;
-            for (int i = 0; i < points.size(); ++i)
+            if (! curveSnap.points.empty() || curveSnap.lfoShape > 0)
             {
-                const float x = stepsToX (points[i][ids::time]), y = autoValueToY (points[i][ids::value]);
-                if (i == 0) { curve.startNewSubPath (area.getX(), y); curve.lineTo (x, y); }
-                else        curve.lineTo (x, y);
-                if (i == points.size() - 1) curve.lineTo ((float) getWidth(), y);
+                for (float x = area.getX(); x <= (float) getWidth(); x += 3.0f)
+                {
+                    const float y = autoValueToY (curveSnap.localAt (xToSteps (x)));
+                    if (x == area.getX()) curve.startNewSubPath (x, y);
+                    else                  curve.lineTo (x, y);
+                }
+                g.strokePath (curve, juce::PathStrokeType (2.0f));
             }
-            g.strokePath (curve, juce::PathStrokeType (2.0f));
-            for (auto& p : points)
+            for (auto p : lane)
                 g.fillEllipse (stepsToX (p[ids::time]) - 4.0f, autoValueToY (p[ids::value]) - 4.0f, 8.0f, 8.0f);
         }
     }
@@ -848,8 +866,11 @@ void PlaylistGrid::crossfadeWithPrevious (juce::ValueTree clip)
     repaint();
 }
 
-void PlaylistGrid::showPatternClipMenu (juce::ValueTree clip)
+void PlaylistGrid::showPatternClipMenu (juce::ValueTree clip, double atSteps)
 {
+    const double s = playlist.getSnap();
+    const double cut = std::round (atSteps / s) * s;
+    const bool canCut = cut > (double) clip[ids::start] + 0.01 && cut < (double) clip[ids::start] + (double) clip[ids::length] - 0.01;
     auto pattern = ctx.project.findPattern (clip[ids::ref]);
     int uses = 0;
     for (auto c : ctx.project.playlist())
@@ -859,16 +880,22 @@ void PlaylistGrid::showPatternClipMenu (juce::ValueTree clip)
     menu.addSectionHeader (pattern[ids::name].toString());
     menu.addItem (1, txt ("Borrar este bloque"));
     menu.addItem (2, txt ("Abrir el patrón (doble clic)"));
+    menu.addItem (5, txt ("Cortar aquí (en dos trozos)"), canCut);
     menu.addSeparator();
     menu.addItem (3, txt ("Hacer único (una copia del patrón para cambiarlo sin tocar los otros bloques)"), uses > 1);
     menu.addItem (4, txt ("Convertir a audio (graba este bloque como un trozo de audio)"));
     juce::Component::SafePointer<PlaylistGrid> safe (this);
-    menu.showMenuAsync (juce::PopupMenu::Options(), [safe, clip] (int r) mutable
+    menu.showMenuAsync (juce::PopupMenu::Options(), [safe, clip, cut] (int r) mutable
     {
         if (safe == nullptr || r <= 0)
             return;
         auto& project = safe->ctx.project;
-        if (r == 1)
+        if (r == 5)
+        {
+            project.beginTransaction();
+            safe->splitClip (clip, cut);
+        }
+        else if (r == 1)
         {
             project.beginTransaction();
             project.playlist().removeChild (clip, project.um());
@@ -1118,6 +1145,125 @@ void PlaylistGrid::showTrackMenu (int track)
     });
 }
 
+void PlaylistGrid::splitClip (juce::ValueTree clip, double at)
+{
+    // Corta un bloque en dos: el segundo empieza donde se cortó (y sigue el patrón o el audio desde ahí)
+    const double start = clip[ids::start], length = clip[ids::length], offset = clip.getProperty (ids::offset, 0.0);
+    if (at <= start + 0.01 || at >= start + length - 0.01)
+        return;
+    auto second = clip.createCopy();
+    second.setProperty (ids::start, at, nullptr);
+    second.setProperty (ids::length, start + length - at, nullptr);
+    second.setProperty (ids::offset, offset + (at - start), nullptr);
+    second.removeProperty (ids::fadeIn, nullptr);
+    second.removeProperty (ids::crossfade, nullptr);
+    clip.setProperty (ids::length, at - start, ctx.project.um());
+    clip.removeProperty (ids::fadeOut, ctx.project.um());
+    ctx.project.playlist().appendChild (second, ctx.project.um());
+    repaint();
+}
+
+namespace
+{
+    std::vector<juce::ValueTree>& clipClipboard() { static std::vector<juce::ValueTree> c; return c; }
+}
+
+bool PlaylistGrid::handleKey (const juce::KeyPress& key)
+{
+    const auto mods = key.getModifiers();
+    const int code = key.getKeyCode();
+    const auto upper = juce::CharacterFunctions::toUpperCase ((juce::juce_wchar) code);
+    const bool cmd = mods.isCommandDown();
+    auto pl = ctx.project.playlist();
+    for (int i = selection.size(); --i >= 0;)
+        if (selection[i].getParent() != pl)
+            selection.remove (i);
+
+    if (cmd && upper == 'A')
+    {
+        selection.clear();
+        for (auto c : pl) selection.add (c);
+        repaint();
+        return true;
+    }
+    if (code == juce::KeyPress::escapeKey && ! selection.isEmpty())
+    {
+        selection.clear();
+        repaint();
+        return true;
+    }
+    if ((code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey) && ! selection.isEmpty())
+    {
+        ctx.project.beginTransaction();
+        for (auto& c : selection) pl.removeChild (c, ctx.project.um());
+        selection.clear();
+        repaint();
+        return true;
+    }
+    if (cmd && (upper == 'C' || upper == 'X') && ! selection.isEmpty())
+    {
+        clipClipboard().clear();
+        double first = 1.0e12;
+        for (auto& c : selection) first = juce::jmin (first, (double) c[ids::start]);
+        for (auto& c : selection)
+        {
+            auto copy = c.createCopy();
+            copy.setProperty (ids::start, (double) c[ids::start] - first, nullptr);
+            clipClipboard().push_back (copy);
+        }
+        if (upper == 'X')
+        {
+            ctx.project.beginTransaction();
+            for (auto& c : selection) pl.removeChild (c, ctx.project.um());
+            selection.clear();
+        }
+        repaint();
+        return true;
+    }
+    if (cmd && upper == 'V' && ! clipClipboard().empty())
+    {
+        // Se pega donde está el cursor (al principio de su compás)
+        const double bar = ctx.project.getStepsPerBar();
+        const double at = std::floor (ctx.engine.getPlayPosition() / bar + 1.0e-6) * bar;
+        ctx.project.beginTransaction();
+        selection.clear();
+        for (auto& c : clipClipboard())
+        {
+            auto copy = c.createCopy();
+            copy.setProperty (ids::start, at + (double) c[ids::start], nullptr);
+            pl.appendChild (copy, ctx.project.um());
+            selection.add (copy);
+        }
+        repaint();
+        return true;
+    }
+    if (cmd && upper == 'B' && ! selection.isEmpty())
+    {
+        // Duplica la selección justo detrás (redondeado a compases)
+        double first = 1.0e12, last = 0.0;
+        for (auto& c : selection)
+        {
+            first = juce::jmin (first, (double) c[ids::start]);
+            last = juce::jmax (last, (double) c[ids::start] + (double) c[ids::length]);
+        }
+        const double bar = ctx.project.getStepsPerBar();
+        const double span = std::ceil ((last - first) / bar - 1.0e-6) * bar;
+        ctx.project.beginTransaction();
+        juce::Array<juce::ValueTree> added;
+        for (auto& c : selection)
+        {
+            auto copy = c.createCopy();
+            copy.setProperty (ids::start, (double) c[ids::start] + span, nullptr);
+            pl.appendChild (copy, ctx.project.um());
+            added.add (copy);
+        }
+        selection = added;
+        repaint();
+        return true;
+    }
+    return false;
+}
+
 juce::ValueTree PlaylistGrid::selectedLane()
 {
     return ctx.project.automation().getChildWithProperty (ids::uid, ctx.project.getState()[ids::selectedLane]);
@@ -1243,10 +1389,46 @@ void PlaylistGrid::mouseDown (const juce::MouseEvent& e)
         if (clip.isValid() && clip[ids::kind].toString() == "audio")
             showAudioClipMenu (clip, steps);
         else if (clip.isValid() && clip[ids::kind].toString() == "pattern")
-            showPatternClipMenu (clip);
+            showPatternClipMenu (clip, steps);
         else if (clip.isValid())
             ctx.project.playlist().removeChild (clip, ctx.project.um());
         return;
+    }
+
+    // Ctrl + clic: añade o quita un bloque de la selección; Ctrl + arrastrar en un hueco: rectángulo
+    const bool selecting = e.mods.isCommandDown() || e.mods.isCtrlDown();
+    if (selecting)
+    {
+        if (clip.isValid())
+        {
+            if (selection.contains (clip)) selection.removeAllInstancesOf (clip);
+            else                           selection.add (clip);
+        }
+        else
+        {
+            if (! e.mods.isShiftDown()) selection.clear();
+            dragMode = DragMode::select;
+            selectBox = { e.position, e.position };
+        }
+        repaint();
+        if (! clip.isValid() || ! selection.contains (clip))
+            return;
+    }
+    // Clic en un bloque seleccionado: se mueven todos juntos
+    if (clip.isValid() && selection.contains (clip) && ! edge)
+    {
+        moving.clear();
+        for (auto& c : selection)
+            moving.push_back ({ c, (double) c[ids::start], (int) c[ids::track] });
+        dragMode = DragMode::groupMove;
+        dragStartSteps = steps;
+        dragStartTrack = yToTrack (e.position.y);
+        return;
+    }
+    if (! selection.isEmpty())
+    {
+        selection.clear();
+        repaint();
     }
 
     if (! clip.isValid())
@@ -1318,6 +1500,30 @@ void PlaylistGrid::mouseDrag (const juce::MouseEvent& e)
         return;
     }
 
+    if (dragMode == DragMode::select)
+    {
+        selectBox = juce::Rectangle<float> (e.mouseDownPosition, e.position);
+        repaint();
+        return;
+    }
+    if (dragMode == DragMode::groupMove)
+    {
+        const double sn = playlist.getSnap();
+        double d = std::round ((steps - dragStartSteps) / sn) * sn;
+        int dt = yToTrack (e.position.y) - dragStartTrack;
+        for (auto& m : moving)
+        {
+            d = juce::jmax (d, -m.start);
+            dt = juce::jlimit (-m.track, numPlaylistTracks - 1 - m.track, dt);
+        }
+        for (auto& m : moving)
+        {
+            m.clip.setProperty (ids::start, m.start + d, ctx.project.um());
+            m.clip.setProperty (ids::track, m.track + dt, ctx.project.um());
+        }
+        return;
+    }
+
     if (dragMode == DragMode::none || ! dragClip.isValid())
         return;
 
@@ -1349,6 +1555,15 @@ void PlaylistGrid::mouseDrag (const juce::MouseEvent& e)
 
 void PlaylistGrid::mouseUp (const juce::MouseEvent&)
 {
+    if (dragMode == DragMode::select)
+    {
+        for (auto c : ctx.project.playlist())
+            if (clipBounds (c).intersects (selectBox) && ! selection.contains (c))
+                selection.add (c);
+        selectBox = {};
+        repaint();
+    }
+    moving.clear();
     dragPoint = {};
     dragMode = DragMode::none;
     dragClip = {};

@@ -1,4 +1,5 @@
 #include "ChannelRack.h"
+#include "DrumSynth.h"
 #include "HelpTexts.h"
 #include "model/GenreBeats.h"
 #include "Pro.h"
@@ -1122,6 +1123,7 @@ void ChannelRack::showAddMenu()
     menu.addSubMenu ("808", basses);
     menu.addSubMenu (txt ("Sintetizador"), synths);
     menu.addSubMenu (txt ("Efectos (FX)") + (pro::isKitFree ("fx") ? juce::String() : txt ("  · Pro")), effects);
+    menu.addItem (6, txt ("Sinte de batería (crea tu propio bombo, caja...)"));
     menu.addSeparator();
     menu.addSectionHeader (txt ("Tus propios sonidos"));
     menu.addItem (1, txt ("Sample (WAV, MP3...)"));
@@ -1159,6 +1161,13 @@ void ChannelRack::showAddMenu()
                 if (ctx.showPro) ctx.showPro (locked);
                 return;
             }
+        }
+        if (result == 6)
+        {
+            auto panel = std::make_unique<DrumSynthPanel> (ctx);
+            auto* top = getTopLevelComponent();
+            juce::CallOutBox::launchAsynchronously (std::move (panel), top->getLocalArea (this, addButton.getBounds()), top);
+            return;
         }
 
         if (result == 1)

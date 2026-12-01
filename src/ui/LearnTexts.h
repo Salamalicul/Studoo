@@ -1619,5 +1619,45 @@ R"TXT(Studoo tiene muchas herramientas para que pases menos tiempo con el ratón
 [ir:playlist|Ir a la Playlist]
 
 ? Empieza una canción con la plantilla de tu estilo favorito, añade un marcador "Drop" y genera una melodía con Herramientas → Generar una idea.)TXT" },
+
+    // =========================================================================
+    { "Nivel 9 · Producción avanzada", "Más herramientas: sonidos, acordes y grabación", "9 min",
+      "progresiones de acordes por grados supersaw sinte de bateria",
+R"TXT(Esta lección junta las herramientas más nuevas de Studoo. Pruébalas una a una.
+
+[anim:acordes|Una progresión: un acorde en cada compás]
+
+## Acordes por grados
+En el **Piano roll**: Herramientas → **Acordes por grados**. Eliges una progresión, por ejemplo **I – V – VI – IV** (la del pop), y Studoo escribe un acorde en cada compás con las notas de tu escala.
+- **Rasgueo**: las notas de cada acorde suenan una detrás de otra, como una guitarra.
+- **Voltear e invertir**: da la vuelta a una melodía, o mueve la nota grave de cada acorde una octava arriba (suena más suave).
+
+## Sonidos nuevos
+- En el Sintetizador, las ondas **Supersaw** (7 sierras a la vez: el sonido de la música electrónica) y **3 osciladores** (sierra, cuadrada y un sub grave).
+- **Sinte de batería** (+ Añadir): crea tu propio bombo, caja o hi-hat girando ruedas y añádelo como canal.
+- En el **Sampler**, el botón **Envolvente y filtro**: que el sample entre suave, se oscurezca o se repita en **bucle** mientras mantienes la nota.
+- 4 kits nuevos: **Drum & Bass**, **Hyperpop**, **Rock** y **Tech house**, cada uno con su base.
+
+## Automatización
+- Clic derecho en un punto de la curva: forma **suave**, **escalón**, rápida o lenta.
+- Botón **LFO**: el control sube y baja solo, a ritmo (el "wobble" o un filtro que respira).
+
+## Playlist más rápida
+Ctrl + clic (o Ctrl + arrastrar) para elegir **varios bloques**. Muévelos juntos, **Ctrl+C / Ctrl+V** para copiar al cursor, **Ctrl+B** para duplicar y **Supr** para borrar. Clic derecho en un bloque → **Cortar aquí**.
+
+## Grabar mejor
+- **Cuenta atrás**: antes de grabar suenan 4 clics para que entres a tiempo.
+- Menú → Grabar → **Escucharme con efectos**: oyes tu voz con la reverb y el autotune de la pista 7 mientras cantas (usa cascos).
+- **TAP** (arriba): pulsa a ritmo de una canción y Studoo pone su BPM.
+- En **FX+**, **Presets de efectos**: carga una cadena ya hecha (Voz trap, Master final...) o guarda la tuya.
+
+## Organizarte
+- Menú → **Historial de cambios**: vuelve a cualquier momento con un clic.
+- Menú → **Exportar el proyecto con sus sonidos (.zip)**: para abrirlo en otro ordenador o pasárselo a alguien.
+- Menú → **Colores de Studoo**: cambia el color principal y el fondo.
+
+[ir:pianoroll|Ir al Piano roll]
+
+? Escribe la progresión VI – IV – I – V con el sonido "Supersaw trance", ponle rasgueo y crea un bombo con el sinte de batería.)TXT" },
     };
 }

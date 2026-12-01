@@ -36,6 +36,7 @@ namespace studoo
         int fmRatio = 2;                          // FM: frecuencia del modulador (x veces la nota)
         bool mono = false;                        // una nota a la vez: las notas solapadas se deslizan
         float glide = 0.0f;                       // segundos que tarda en deslizarse (modo mono)
+        int unison = 7;                           // supersaw: cuántas sierras desafinadas
     };
 
     struct SamplerParams
@@ -47,6 +48,10 @@ namespace studoo
         // Trozos en los golpes detectados (si hay); si no, trozos iguales
         std::array<float, 64> slicePoints {};
         int numSlicePoints = 0;
+        // Envolvente, filtro y bucle
+        float attack = 0.0f, decay = 0.3f, sustain = 1.0f, release = 0.03f;
+        float cutoff = 20000.0f, resonance = 0.1f;
+        bool loop = false;
     };
 
     struct Bass808Params
@@ -132,15 +137,52 @@ namespace studoo
         float peakAmount = 0.0f;
     };
 
+    // Formas de las curvas de automatización y del LFO
+    namespace curves
+    {
+        enum { straight = 0, smooth, step, fast, slow, numShapes };
+        // t de 0 a 1 dentro de un tramo -> cuánto se ha avanzado (0..1)
+        inline double shapeT (int shape, double t)
+        {
+            switch (shape)
+            {
+                case smooth: return t * t * (3.0 - 2.0 * t);
+                case step:   return t < 1.0 ? 0.0 : 1.0;
+                case fast:   return 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t);
+                case slow:   return t * t * t;
+                default:     return t;
+            }
+        }
+        // Onda del LFO (fase 0..1) -> -1..1
+        inline double lfoWave (int shape, double phase)
+        {
+            phase -= std::floor (phase);
+            switch (shape)
+            {
+                case 2:  return 1.0 - 4.0 * std::abs (phase - 0.5);
+                case 3:  return 2.0 * phase - 1.0;
+                case 4:  return phase < 0.5 ? 1.0 : -1.0;
+                default: return std::sin (phase * juce::MathConstants<double>::twoPi);
+            }
+        }
+    }
+
     struct LaneSnap
     {
         AutomationTarget target;
         int channelIndex = -1; // si el destino es un canal
         std::vector<std::pair<double, float>> points; // (tiempo en pasos, valor 0..1), ordenados
+        std::vector<int> shapes;                      // forma de cada tramo (desde ese punto al siguiente)
+        int lfoShape = 0;                             // 0 = sin LFO
+        double lfoSteps = 16.0;
+        float lfoDepth = 0.25f;
         // Bloques de automatización en la Playlist: si hay, la curva se lee dentro de cada bloque
         // (tiempo desde el principio del bloque) y fuera de ellos se queda el último valor
         struct Block { double start, length; };
         std::vector<Block> blocks;   // ordenados por inicio
+
+        // Lee una línea del proyecto (puntos, formas y LFO), con valores seguros
+        static LaneSnap fromTree (const juce::ValueTree& lane);
 
         float valueAt (double time) const
         {
@@ -153,10 +195,20 @@ namespace studoo
                     last = &b;
                 }
                 if (last == nullptr)
-                    return curveAt (0.0);
-                return curveAt (juce::jmin (time - last->start, last->length));
+                    return localAt (0.0);
+                return localAt (juce::jmin (time - last->start, last->length));
             }
-            return curveAt (time);
+            return localAt (time);
+        }
+
+        // Curva + LFO
+        float localAt (double time) const
+        {
+            if (lfoShape <= 0)
+                return curveAt (time);
+            const float base = points.empty() ? 0.5f : curveAt (time);
+            const double w = curves::lfoWave (lfoShape, time / juce::jmax (0.25, lfoSteps));
+            return juce::jlimit (0.0f, 1.0f, base + lfoDepth * (float) w);
         }
 
         float curveAt (double time) const
@@ -171,7 +223,8 @@ namespace studoo
                     const auto& b = points[i];
                     const double span = b.first - a.first;
                     const double t = span > 0.0 ? (time - a.first) / span : 0.0;
-                    return (float) (a.second + (b.second - a.second) * t);
+                    const int shape = i - 1 < shapes.size() ? shapes[i - 1] : 0;
+                    return (float) (a.second + (b.second - a.second) * curves::shapeT (shape, t));
                 }
             return points.back().second;
         }

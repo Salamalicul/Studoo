@@ -89,7 +89,7 @@ namespace studoo
         int getStepsPerBar() const         { return stepsPerBarOf (state); }
         juce::UndoManager& getUndo()       { return undoManager; }
         juce::UndoManager* um()            { return &undoManager; }
-        void beginTransaction()            { undoManager.beginNewTransaction(); }
+        void beginTransaction()            { undoManager.beginNewTransaction(); transactionNamed = false; }
 
         // --- Proyecto completo ----------------------------------------------
         void resetToDefault();
@@ -97,6 +97,11 @@ namespace studoo
         bool saveToFile (const juce::File&);
         bool loadFromXmlString (const juce::String& xml, juce::String& error);
         juce::String toXmlString() const;
+
+        // Proyecto con todos sus sonidos en un .zip (para llevarlo a otro ordenador o pasárselo a alguien)
+        bool exportZip (const juce::File& zip, juce::String& error);
+        // Descomprime un .zip de Studoo en 'folder' y devuelve el proyecto que trae (o nada si no es válido)
+        static juce::File extractZip (const juce::File& zip, const juce::File& folder, juce::String& error);
 
         juce::File getFile() const          { return file; }
         void setFile (const juce::File& f)  { file = f; }
@@ -180,12 +185,15 @@ namespace studoo
 
         void changed (bool affectsSavedData);
         void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override;
-        void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree&) override       { changed (true); }
-        void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree&, int) override { changed (true); }
+        void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree& child) override       { nameChange (child, {}, true); changed (true); }
+        void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree& child, int) override { nameChange (child, {}, false); changed (true); }
+        // Historial: le pone nombre al cambio que se está haciendo ("Nota añadida", "Tempo"...)
+        void nameChange (const juce::ValueTree& tree, const juce::Identifier& property, bool added);
         void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override        { changed (true); }
 
         juce::ValueTree state;
         juce::UndoManager undoManager;
+        bool transactionNamed = false;   // el cambio actual ya tiene nombre para el historial
         juce::File file;
         bool dirty = false;
         juce::uint32 version = 0, generation = 0;

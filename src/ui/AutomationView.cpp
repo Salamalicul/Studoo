@@ -9,8 +9,8 @@ namespace studoo
 AutomationEditor::AutomationEditor (AppContext& c, AutomationView& v) : ctx (c), view (v)
 {
     enableLongPressMenu (*this); // en tablets: mantener pulsado = clic derecho
-    setTooltip (txt ("Clic en un hueco: añadir un punto. Arrastra un punto: moverlo. Clic derecho: borrarlo. "
-                     "Arriba = valor máximo, abajo = mínimo."));
+    setTooltip (txt ("Clic en un hueco: añadir un punto. Arrastra un punto: moverlo. Clic derecho en un punto: borrarlo "
+                     "o elegir la forma de la curva (recta, suave, escalón...). Arriba = valor máximo, abajo = mínimo."));
     makeNonFocusing (*this);
 }
 
@@ -133,29 +133,20 @@ void AutomationEditor::paint (juce::Graphics& g)
     g.drawText (fmt (1.0f), juce::Rectangle<float> (4.0f, valueToY (1.0f) - 14.0f, 120.0f, 12.0f), juce::Justification::centredLeft);
     g.drawText (fmt (0.0f), juce::Rectangle<float> (4.0f, valueToY (0.0f) + 2.0f, 120.0f, 12.0f), juce::Justification::centredLeft);
 
-    // Curva
-    juce::Array<juce::ValueTree> points;
-    for (auto p : lane)
-        points.add (p);
-    std::sort (points.begin(), points.end(), [] (const juce::ValueTree& a, const juce::ValueTree& b)
-               { return (double) a[ids::time] < (double) b[ids::time]; });
-
-    if (! points.isEmpty())
+    // Curva (con sus formas y el LFO)
+    const auto curve = LaneSnap::fromTree (lane);
+    if (! curve.points.empty() || curve.lfoShape > 0)
     {
         juce::Path path, fill;
-        const float y0 = valueToY (points[0][ids::value]);
-        path.startNewSubPath (0.0f, y0);
         fill.startNewSubPath (0.0f, (float) getHeight());
-        fill.lineTo (0.0f, y0);
-        for (auto& p : points)
+        for (float x = 0.0f; x <= (float) getWidth() + 2.0f; x += 2.0f)
         {
-            path.lineTo (timeToX (p[ids::time]), valueToY (p[ids::value]));
-            fill.lineTo (timeToX (p[ids::time]), valueToY (p[ids::value]));
+            const float y = valueToY (curve.localAt (xToTime (x)));
+            if (x == 0.0f) path.startNewSubPath (x, y);
+            else           path.lineTo (x, y);
+            fill.lineTo (x, y);
         }
-        const float yEnd = valueToY (points.getLast()[ids::value]);
-        path.lineTo ((float) getWidth(), yEnd);
-        fill.lineTo ((float) getWidth(), yEnd);
-        fill.lineTo ((float) getWidth(), (float) getHeight());
+        fill.lineTo ((float) getWidth() + 2.0f, (float) getHeight());
         fill.closeSubPath();
 
         g.setColour (Colours::accent.withAlpha (0.12f));
@@ -163,13 +154,19 @@ void AutomationEditor::paint (juce::Graphics& g)
         g.setColour (Colours::accent);
         g.strokePath (path, juce::PathStrokeType (2.0f));
 
-        for (auto& p : points)
+        for (auto p : lane)
         {
             const float x = timeToX (p[ids::time]), y = valueToY (p[ids::value]);
             g.setColour (juce::Colours::white);
             g.fillEllipse (x - 5.0f, y - 5.0f, 10.0f, 10.0f);
             g.setColour (Colours::accent);
             g.drawEllipse (x - 5.0f, y - 5.0f, 10.0f, 10.0f, 2.0f);
+        }
+        if (curve.lfoShape > 0)
+        {
+            g.setColour (Colours::accent);
+            g.setFont (Fonts::bold (11.0f));
+            g.drawText ("LFO", getLocalBounds().removeFromTop (ruler).removeFromRight (60), juce::Justification::centred);
         }
     }
 
@@ -201,8 +198,32 @@ void AutomationEditor::mouseDown (const juce::MouseEvent& e)
 
     if (e.mods.isPopupMenu())
     {
-        if (point.isValid() && lane.getNumChildren() > 1)
-            lane.removeChild (point, ctx.project.um());
+        if (! point.isValid())
+            return;
+        // Menú del punto: borrarlo o elegir la forma del tramo hasta el siguiente punto
+        juce::PopupMenu menu;
+        menu.addItem (1, txt ("Borrar este punto"), lane.getNumChildren() > 1);
+        menu.addSectionHeader (txt ("Forma hasta el siguiente punto"));
+        const int current = point.getProperty (ids::shape, 0);
+        const char* names[] = { "Recta", "Suave (curva en S)", "Escalón (salta de golpe)", "Rápida (cambia al principio)", "Lenta (cambia al final)" };
+        for (int i = 0; i < 5; ++i)
+            menu.addItem (10 + i, txt (names[i]), true, i == current);
+        juce::Component::SafePointer<AutomationEditor> safe (this);
+        menu.showMenuAsync (juce::PopupMenu::Options(), [safe, lane, point] (int r) mutable
+        {
+            if (safe == nullptr || r <= 0)
+                return;
+            auto& project = safe->ctx.project;
+            project.beginTransaction();
+            if (r == 1 && lane.getNumChildren() > 1)
+                lane.removeChild (point, project.um());
+            else if (r >= 10 && r < 15)
+            {
+                if (r == 10) point.removeProperty (ids::shape, project.um());
+                else         point.setProperty (ids::shape, r - 10, project.um());
+            }
+            safe->repaint();
+        });
         return;
     }
 
@@ -252,6 +273,12 @@ AutomationView::AutomationView (AppContext& c)
     newButton.setTooltip (txt ("Crear una automatización nueva: elige qué control quieres mover."));
     newButton.onClick = [this] { showNewLaneMenu(); };
     makeNonFocusing (newButton);
+
+    addAndMakeVisible (lfoButton);
+    lfoButton.setButtonText ("LFO");
+    lfoButton.setTooltip (txt ("LFO: el control sube y baja solo, a ritmo (como una ola). Elige la forma, la velocidad y cuánto se mueve."));
+    lfoButton.onClick = [this] { showLfoPanel(); };
+    makeNonFocusing (lfoButton);
 
     addAndMakeVisible (deleteButton);
     deleteButton.setButtonText ("Eliminar");
@@ -387,8 +414,94 @@ void AutomationView::resized()
     h.removeFromLeft (150);
     laneBox.setBounds (h.removeFromLeft (300)); h.removeFromLeft (8);
     newButton.setBounds (h.removeFromLeft (90)); h.removeFromLeft (6);
-    deleteButton.setBounds (h.removeFromLeft (90)); h.removeFromLeft (12);
+    deleteButton.setBounds (h.removeFromLeft (90)); h.removeFromLeft (6);
+    lfoButton.setBounds (h.removeFromLeft (70)); h.removeFromLeft (12);
     infoLabel.setBounds (h);
     editor.setBounds (area.reduced (8));
+}
+
+// ----------------------------------------------------------------------------
+//  LFO de la automatización
+// ----------------------------------------------------------------------------
+namespace
+{
+    class LfoPanel : public juce::Component
+    {
+    public:
+        LfoPanel (AppContext& c, juce::ValueTree l) : ctx (c), lane (l)
+        {
+            addAndMakeVisible (shapeBox);
+            const char* shapes[] = { "Apagado", "Seno (ola suave)", "Triángulo", "Sierra (sube y cae)", "Cuadrada (salta)" };
+            for (int i = 0; i < 5; ++i)
+                shapeBox.addItem (txt (shapes[i]), i + 1);
+            shapeBox.setSelectedId ((int) lane.getProperty (ids::lfoShape, 0) + 1, juce::dontSendNotification);
+            shapeBox.onChange = [this] { set (ids::lfoShape, shapeBox.getSelectedId() - 1); };
+
+            addAndMakeVisible (rateBox);
+            const std::pair<int, const char*> rates[] = { { 1, "1/16 (muy rápido)" }, { 2, "1/8" }, { 4, "1 tiempo" }, { 8, "2 tiempos" },
+                                                          { 16, "1 compás" }, { 32, "2 compases" }, { 64, "4 compases" }, { 128, "8 compases" } };
+            const int current = juce::roundToInt ((double) lane.getProperty (ids::lfoSteps, 16.0));
+            for (auto& [steps, name] : rates)
+                rateBox.addItem (txt ("Una vuelta cada ") + txt (name), steps);
+            rateBox.setSelectedId (current, juce::dontSendNotification);
+            if (rateBox.getSelectedId() == 0) rateBox.setSelectedId (16, juce::dontSendNotification);
+            rateBox.onChange = [this] { set (ids::lfoSteps, rateBox.getSelectedId()); };
+
+            addAndMakeVisible (depth);
+            depth.setSliderStyle (juce::Slider::LinearHorizontal);
+            depth.setRange (0.0, 0.5, 0.01);
+            depth.setValue ((double) lane.getProperty (ids::lfoDepth, 0.25), juce::dontSendNotification);
+            depth.setTextValueSuffix ("");
+            depth.textFromValueFunction = [] (double v) { return juce::String ((int) (v * 200.0)) + "%"; };
+            depth.setTextBoxStyle (juce::Slider::TextBoxRight, false, 50, 20);
+            depth.updateText();
+            depth.onDragStart = [this] { ctx.project.beginTransaction(); };
+            depth.onValueChange = [this] { lane.setProperty (ids::lfoDepth, depth.getValue(), ctx.project.um()); };
+            for (auto* c2 : { (juce::Component*) &shapeBox, (juce::Component*) &rateBox, (juce::Component*) &depth })
+                makeNonFocusing (*c2);
+            setSize (340, 170);
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            g.fillAll (Colours::panel);
+            g.setColour (Colours::text);
+            g.setFont (Fonts::bold (14.0f));
+            g.drawText ("LFO", 12, 6, 200, 18, juce::Justification::centredLeft);
+            g.setColour (Colours::textDim);
+            g.setFont (Fonts::regular (11.0f));
+            g.drawText (txt ("Cuánto se mueve"), 12, 122, 200, 14, juce::Justification::centredLeft);
+            g.drawFittedText (txt ("Se suma a tu curva (sin puntos, oscila alrededor del centro)."), 12, 24, getWidth() - 24, 14,
+                              juce::Justification::centredLeft, 1);
+        }
+
+        void resized() override
+        {
+            shapeBox.setBounds (12, 44, getWidth() - 24, 26);
+            rateBox.setBounds (12, 78, getWidth() - 24, 26);
+            depth.setBounds (12, 136, getWidth() - 24, 24);
+        }
+
+    private:
+        void set (const juce::Identifier& id, int value)
+        {
+            ctx.project.beginTransaction();
+            lane.setProperty (id, value, ctx.project.um());
+        }
+        AppContext& ctx;
+        juce::ValueTree lane;
+        juce::ComboBox shapeBox, rateBox;
+        juce::Slider depth;
+    };
+}
+
+void AutomationView::showLfoPanel()
+{
+    auto lane = getLane();
+    if (! lane.isValid())
+        return;
+    auto panel = std::make_unique<LfoPanel> (ctx, lane);
+    auto* top = getTopLevelComponent();
+    juce::CallOutBox::launchAsynchronously (std::move (panel), top->getLocalArea (this, lfoButton.getBounds()), top);
 }
 }

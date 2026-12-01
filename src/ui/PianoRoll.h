@@ -116,6 +116,13 @@ namespace studoo
         void glueNotes();                     // une las notas seguidas de la misma altura
         void splitNotes (int parts);          // 0 = en trozos del ajuste
         void toggleSlide();                   // las seleccionadas se deslizan desde la nota anterior
+        void chordProgression (int which);    // escribe una progresión de acordes por grados (I-V-VI-IV...)
+        void strum (double stepsPerNote);     // rasgueo: las notas de cada acorde, una detrás de otra
+        void flipTime();                      // voltear en el tiempo (de atrás hacia delante)
+        void flipPitch();                     // voltear el tono (lo agudo pasa a grave)
+        void invertChords (bool up);          // inversión: la nota más grave sube una octava (o la más aguda baja)
+        void randomPitch();                   // tono al azar dentro de la escala
+        static const juce::StringArray& progressionNames();
         bool slideMode = false;               // botón "Slide": las notas nuevas se deslizan
         bool showGhosts() const;
         juce::Array<juce::ValueTree> selectedOrAll();

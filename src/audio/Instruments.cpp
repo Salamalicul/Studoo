@@ -64,11 +64,35 @@ void VoiceInstrument::render (juce::AudioBuffer<float>& out, const juce::MidiBuf
 // ============================================================================
 //  Sampler
 // ============================================================================
+void SamplerInstrument::prepare (double sampleRate, int maxBlockSize)
+{
+    sr = sampleRate;
+    juce::dsp::ProcessSpec spec { sampleRate, (juce::uint32) juce::jmax (1, maxBlockSize), 2 };
+    for (auto& v : voices)
+    {
+        v.adsr.setSampleRate (sampleRate);
+        v.filter.prepare (spec);
+        v.filter.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
+    }
+}
+
 void SamplerInstrument::setParameters (const ChannelSnap& c)
 {
     root = c.root;
-    oneShot = c.oneShot;
+    oneShot = c.oneShot && ! c.sampler.loop;   // con bucle, la nota suena mientras la mantienes
+    const bool filterChanged = ! juce::approximatelyEqual (c.sampler.cutoff, params.cutoff)
+                               || ! juce::approximatelyEqual (c.sampler.resonance, params.resonance);
     params = c.sampler;
+    const juce::ADSR::Parameters ap { params.attack, params.decay, params.sustain, params.release };
+    for (auto& v : voices)
+    {
+        v.adsr.setParameters (ap);
+        if (filterChanged)
+        {
+            v.filter.setCutoffFrequency (juce::jlimit (20.0f, (float) (sr * 0.45), params.cutoff));
+            v.filter.setResonance (0.707f + params.resonance * 6.0f);
+        }
+    }
 }
 
 std::vector<SamplerInstrument::Zone> SamplerInstrument::setZones (std::vector<Zone> newZones, const juce::String& key)
@@ -92,7 +116,10 @@ void SamplerInstrument::allNotesOff()
 {
     for (auto& v : voices)
         if (v.active)
+        {
             v.releasing = true;
+            v.adsr.noteOff();
+        }
 }
 
 void SamplerInstrument::noteOn (int note, float velocity)
@@ -190,6 +217,12 @@ void SamplerInstrument::noteOn (int note, float velocity)
     voice->env = 1.0f;
     voice->releasing = false;
     voice->age = ++ageCounter;
+    voice->adsr.setParameters ({ params.attack, params.decay, params.sustain, params.release });
+    voice->adsr.reset();
+    voice->adsr.noteOn();
+    voice->filter.reset();
+    voice->filter.setCutoffFrequency (juce::jlimit (20.0f, (float) (sr * 0.45), params.cutoff));
+    voice->filter.setResonance (0.707f + params.resonance * 6.0f);
 }
 
 void SamplerInstrument::noteOff (int note)
@@ -199,14 +232,16 @@ void SamplerInstrument::noteOff (int note)
 
     for (auto& v : voices)
         if (v.active && v.note == note)
+        {
             v.releasing = true;
+            v.adsr.noteOff();
+        }
 }
 
 void SamplerInstrument::renderVoices (juce::AudioBuffer<float>& out, int start, int num)
 {
     float* outL = out.getWritePointer (0, start);
     float* outR = out.getWritePointer (1, start);
-    const float releaseStep = (float) (1.0 / (0.03 * sr));
     const double glideCoef = std::exp (-1.0 / (0.02 * sr));   // notas deslizantes: unos 80 ms
 
     for (auto& v : voices)
@@ -218,8 +253,13 @@ void SamplerInstrument::renderVoices (juce::AudioBuffer<float>& out, int start, 
         const float* srcL = src.getReadPointer (0);
         const float* srcR = src.getNumChannels() > 1 ? src.getReadPointer (1) : srcL;
 
+        const bool filtering = params.cutoff < 19000.0f;
+        const bool looping = params.loop && ! params.reverse;
         for (int i = 0; i < num; ++i)
         {
+            // Bucle: al llegar al final de su parte vuelve al principio (mientras se mantenga la nota)
+            if (looping && v.position >= v.regionEnd - 1.0 && v.regionEnd - v.regionStart > 64.0)
+                v.position = v.regionStart + std::fmod (v.position - v.regionStart, v.regionEnd - 1.0 - v.regionStart);
             // Fuera de su parte del sample (o del sample entero): la voz termina
             if (v.position < v.regionStart || v.position >= v.regionEnd - 1.0)
             {
@@ -239,22 +279,25 @@ void SamplerInstrument::renderVoices (juce::AudioBuffer<float>& out, int start, 
             // Pequeño fundido al final de su parte (sin "clics" al trocear o recortar)
             const double remaining = v.increment > 0.0 ? v.regionEnd - v.position : v.position - v.regionStart;
             const float fade = (float) juce::jmin (1.0, remaining / (0.004 * sr * std::abs (v.increment) + 1.0));
-            const float g = v.gain * v.env * fade;
-            outL[i] += l * g * v.gl;
-            outR[i] += r * g * v.gr;
+            const float env = v.adsr.getNextSample();
+            const float g = v.gain * env * (looping ? 1.0f : fade);
+            float sl = l * g, sr2 = r * g;
+            if (filtering)
+            {
+                sl = v.filter.processSample (0, sl);
+                sr2 = v.filter.processSample (1, sr2);
+            }
+            outL[i] += sl * v.gl;
+            outR[i] += sr2 * v.gr;
 
             if (! juce::approximatelyEqual (v.glideRatio, 1.0))
                 v.glideRatio = std::abs (v.glideRatio - 1.0) < 1.0e-5 ? 1.0 : 1.0 + (v.glideRatio - 1.0) * glideCoef;
             v.position += v.increment * v.glideRatio;
 
-            if (v.releasing)
+            if (! v.adsr.isActive())
             {
-                v.env -= releaseStep;
-                if (v.env <= 0.0f)
-                {
-                    v.active = false;
-                    break;
-                }
+                v.active = false;
+                break;
             }
         }
     }
@@ -366,6 +409,8 @@ void SynthInstrument::noteOn (int note, float velocity)
     voice->velocity = velocity;
     voice->phase1 = 0.0;
     voice->phase2 = 0.37;
+    for (size_t k = 0; k < voice->uni.size(); ++k)
+        voice->uni[k] = std::fmod (0.13 * (double) k + 0.07 * (double) (note % 5), 1.0);   // fases distintas: suena más ancho
     voice->glideRatio = 1.0;
     voice->glideTime = glideTime;
     voice->age = ++ageCounter;
@@ -476,7 +521,38 @@ void SynthInstrument::renderVoiceRange (float* outL, float* outR, int num)
             if (! juce::approximatelyEqual (v.glideRatio, 1.0))
                 v.glideRatio = std::abs (v.glideRatio - 1.0) < 1.0e-5 ? 1.0 : 1.0 + (v.glideRatio - 1.0) * glideCoef;
             const double inc1 = v.inc1 * v.glideRatio, inc2 = v.inc2 * v.glideRatio;
-            const float osc = 0.5f * (oscillator (v.phase1, inc1) + oscillator (v.phase2, inc2));
+            float osc;
+            if (params.wave == 6)
+            {
+                // Supersaw: varias sierras un poco desafinadas entre sí (el sonido "trance")
+                const int n = juce::jlimit (1, 7, params.unison);
+                float sum = 0.0f;
+                for (int k = 0; k < n; ++k)
+                {
+                    const double spread = n > 1 ? ((double) k - (n - 1) * 0.5) / ((n - 1) * 0.5) : 0.0;
+                    const double inc = inc1 * std::pow (2.0, spread * (params.detune * 3.0) / 1200.0);
+                    double& ph = v.uni[(size_t) k];
+                    sum += (float) (2.0 * ph - 1.0) - polyBlep (ph, inc);
+                    ph += inc; if (ph >= 1.0) ph -= 1.0;
+                }
+                osc = sum / std::sqrt ((float) n);
+            }
+            else if (params.wave == 7)
+            {
+                // 3 osciladores: sierra + cuadrada desafinada + un seno una octava más grave
+                const float saw = (float) (2.0 * v.phase1 - 1.0) - polyBlep (v.phase1, inc1);
+                float sq = v.phase2 < 0.5 ? 1.0f : -1.0f;
+                sq += polyBlep (v.phase2, inc2);
+                sq -= polyBlep (std::fmod (v.phase2 + 0.5, 1.0), inc2);
+                double& sub = v.uni[0];
+                const float sine = (float) std::sin (twoPi * sub);
+                sub += inc1 * 0.5; if (sub >= 1.0) sub -= 1.0;
+                osc = 0.38f * saw + 0.3f * sq + 0.45f * sine;
+            }
+            else
+            {
+                osc = 0.5f * (oscillator (v.phase1, inc1) + oscillator (v.phase2, inc2));
+            }
             v.phase1 += inc1; if (v.phase1 >= 1.0) v.phase1 -= 1.0;
             v.phase2 += inc2; if (v.phase2 >= 1.0) v.phase2 -= 1.0;
 

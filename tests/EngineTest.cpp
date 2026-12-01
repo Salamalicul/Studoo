@@ -9,6 +9,7 @@
 #include "audio/AudioEngine.h"
 #include "model/Project.h"
 #include "model/MidiIO.h"
+#include "model/FxPresets.h"
 #include "audio/MixerTrack.h"
 #include "audio/Onsets.h"
 
@@ -757,6 +758,196 @@ int main (int argc, char* argv[])
                     p.addNote (p.getCurrentPattern(), lead[ids::uid], 0.0, 4.0, 45);
                 }, 0.4);
                 check (layered.getRMSLevel (0, 0, 8000) > 0.02f, "Capas: las notas de un canal hacen sonar también sus capas");
+            }
+
+            // Tanda E: formas de curva, LFO y bloques cortados
+            {
+                juce::ValueTree lane (ids::LANE);
+                for (auto [t, v, sh] : { std::make_tuple (0.0, 0.0f, 2), std::make_tuple (16.0, 1.0f, 0) })
+                {
+                    juce::ValueTree pt (ids::POINT);
+                    pt.setProperty (ids::time, t, nullptr);
+                    pt.setProperty (ids::value, v, nullptr);
+                    pt.setProperty (ids::shape, sh, nullptr);
+                    lane.appendChild (pt, nullptr);
+                }
+                auto ls = LaneSnap::fromTree (lane);
+                check (ls.curveAt (8.0) < 0.01f && ls.curveAt (16.0) > 0.99f, "Curva en escalón: se queda quieta y salta al final");
+                lane.getChild (0).setProperty (ids::shape, 1, nullptr);
+                ls = LaneSnap::fromTree (lane);
+                check (std::abs (ls.curveAt (8.0) - 0.5f) < 0.01f && ls.curveAt (2.0) < 0.125f, "Curva suave: empieza despacio y pasa por el medio");
+                juce::ValueTree lfo (ids::LANE);
+                lfo.setProperty (ids::lfoShape, 1, nullptr);
+                lfo.setProperty (ids::lfoSteps, 16, nullptr);
+                lfo.setProperty (ids::lfoDepth, 0.4, nullptr);
+                auto lf = LaneSnap::fromTree (lfo);
+                check (std::abs (lf.localAt (4.0) - 0.9f) < 0.01f && std::abs (lf.localAt (12.0) - 0.1f) < 0.01f
+                       && std::abs (lf.localAt (16.0) - 0.5f) < 0.01f, "LFO: sube y baja alrededor del centro, una vuelta por compás");
+
+                // Un bloque de patrón cortado: el segundo trozo sigue desde la mitad del patrón
+                Project p;
+                auto kick = p.findChannelByBuiltin ("builtin:kick");
+                for (auto c : p.channels()) if (c != kick) c.setProperty (ids::muted, true, nullptr);
+                p.setStep (p.getCurrentPattern(), kick[ids::uid], 8, true);   // solo en el paso 9
+                p.playlist().removeAllChildren (nullptr);
+                auto clip = p.addClip ("pattern", p.getCurrentPatternUid(), 0, 0.0, 8.0, 8.0);   // empieza en la mitad
+                juce::ignoreUnused (clip);
+                p.getState().setProperty (ids::playMode, "song", nullptr);
+                auto eOwned = std::make_unique<AudioEngine>();
+                auto& e = *eOwned;
+                e.prepare (sampleRate, blockSize);
+                e.updateFromProject (p.getState(), cache);
+                e.play();
+                auto out = renderSeconds (e, 0.2);
+                check (out.getMagnitude (0, 0, 2000) > 0.1f, "Bloque cortado: el golpe del paso 9 suena al principio del trozo");
+            }
+
+            // Tanda E: sampler con envolvente, filtro y bucle; supersaw y 3 osciladores
+            {
+                auto samplerRender = [&] (std::function<void (juce::ValueTree)> setup, double noteSteps, double seconds)
+                {
+                    Project p;
+                    auto hat = p.findChannelByBuiltin ("builtin:hihat");
+                    for (auto c : p.channels()) if (c != hat) c.setProperty (ids::muted, true, nullptr);
+                    hat.setProperty (ids::oneShot, false, nullptr);
+                    setup (hat);
+                    p.addNote (p.getCurrentPattern(), hat[ids::uid], 0.0, noteSteps, 60);
+                    auto eOwned = std::make_unique<AudioEngine>();
+                    auto& e = *eOwned;
+                    e.prepare (sampleRate, blockSize);
+                    e.updateFromProject (p.getState(), cache);
+                    e.play();
+                    return renderSeconds (e, seconds);
+                };
+                auto plain = samplerRender ([] (juce::ValueTree) {}, 12.0, 1.0);
+                auto looped = samplerRender ([] (juce::ValueTree c) { c.setProperty (ids::smpLoop, true, nullptr); }, 12.0, 1.0);
+                check (plain.getRMSLevel (0, 22050, 4410) < 1.0e-4f && looped.getRMSLevel (0, 22050, 4410) > 0.005f,
+                       "Sampler con bucle: el sample se repite mientras dura la nota");
+                auto dark = samplerRender ([] (juce::ValueTree c) { c.setProperty (ids::smpCutoff, 300.0f, nullptr); }, 4.0, 0.3);
+                check (dark.getRMSLevel (0, 0, 4000) < plain.getRMSLevel (0, 0, 4000) * 0.5f && isFinite (dark),
+                       "Sampler con filtro: quita los agudos");
+                auto slow = samplerRender ([] (juce::ValueTree c) { c.setProperty (ids::smpAttack, 0.5f, nullptr); }, 4.0, 0.3);
+                check (slow.getMagnitude (0, 0, 400) < plain.getMagnitude (0, 0, 400) * 0.2f, "Sampler con ataque: entra poco a poco");
+
+                for (int wave : { 6, 7 })
+                {
+                    Project p;
+                    auto syn = p.findChannelByType (ChannelType::synth);
+                    for (auto c : p.channels()) if (c != syn) c.setProperty (ids::muted, true, nullptr);
+                    syn.setProperty (ids::wave, wave, nullptr);
+                    p.addNote (p.getCurrentPattern(), syn[ids::uid], 0.0, 8.0, 57);
+                    auto eOwned = std::make_unique<AudioEngine>();
+                    auto& e = *eOwned;
+                    e.prepare (sampleRate, blockSize);
+                    e.updateFromProject (p.getState(), cache);
+                    e.play();
+                    auto out = renderSeconds (e, 0.5);
+                    check (out.getRMSLevel (0, 2000, 10000) > 0.02f && out.getMagnitude (0, 0, out.getNumSamples()) <= 1.0f && isFinite (out),
+                           wave == 6 ? "Supersaw: suena sin pasarse" : "3 osciladores: suena sin pasarse");
+                }
+            }
+
+            // Tanda E: historial, .zip, presets de efectos, cuenta atrás y escucharse con efectos
+            {
+                Project p;
+                p.beginTransaction();
+                p.addNote (p.getCurrentPattern(), p.channels().getChild (0)[ids::uid], 0.0, 1.0, 60);
+                p.beginTransaction();
+                p.getState().setProperty (ids::bpm, 120.0, p.um());
+                const auto names = p.getUndo().getUndoDescriptions();
+                check (names.size() >= 2 && names[0] == juce::String::fromUTF8 ("Tempo (BPM)")
+                       && names[1] == juce::String::fromUTF8 ("Nota añadida"), "Historial: cada cambio tiene su nombre");
+
+                // Proyecto con un sample propio -> .zip -> otra carpeta: el sample se encuentra
+                auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("StudooZip");
+                dir.deleteRecursively();
+                dir.getChildFile ("origen").createDirectory();
+                auto wavFile = dir.getChildFile ("origen").getChildFile ("mi-bombo.wav");
+                {
+                    juce::AudioBuffer<float> b (1, 4410);
+                    for (int i = 0; i < 4410; ++i) b.setSample (0, i, 0.5f * (float) std::sin (i * 0.02));
+                    juce::WavAudioFormat fmt;
+                    std::unique_ptr<juce::AudioFormatWriter> w (fmt.createWriterFor (new juce::FileOutputStream (wavFile), 44100.0, 1, 16, {}, 0));
+                    if (w != nullptr) w->writeFromAudioSampleBuffer (b, 0, 4410);
+                }
+                auto ch = p.addChannel (ChannelType::sampler, "Mi bombo", 9);
+                ch.setProperty (ids::sample, wavFile.getFullPathName(), nullptr);
+                juce::String error;
+                auto zip = dir.getChildFile ("proyecto.zip");
+                const bool exported = p.exportZip (zip, error);
+                wavFile.deleteFile();   // como si estuviéramos en otro ordenador
+                auto studoo = Project::extractZip (zip, dir.getChildFile ("destino"), error);
+                Project q;
+                const bool opened = studoo.existsAsFile() && q.loadFromFile (studoo, error);
+                juce::File found;
+                for (auto c : q.channels())
+                    if (c[ids::name].toString() == "Mi bombo") found = juce::File (c[ids::sample].toString());
+                check (exported && opened && found.existsAsFile() && found.isAChildOf (dir.getChildFile ("destino")),
+                       "Exportar a .zip: el proyecto se abre en otro sitio con sus sonidos");
+
+                // Un .zip con rutas peligrosas se rechaza
+                auto bad = dir.getChildFile ("malo.zip");
+                {
+                    juce::ZipFile::Builder builder;
+                    builder.addEntry (new juce::MemoryInputStream ("x", 1, true), 9, "../fuera.studoo", juce::Time::getCurrentTime());
+                    juce::FileOutputStream out (bad);
+                    builder.writeToStream (out, nullptr);
+                }
+                error.clear();
+                check (! Project::extractZip (bad, dir.getChildFile ("malo"), error).existsAsFile() && error.isNotEmpty()
+                       && ! dir.getChildFile ("fuera.studoo").existsAsFile(), "Un .zip con rutas raras (\"../\") se rechaza");
+
+                // Presets de efectos
+                auto track = p.getMixerTrack (3);
+                fxpresets::applyBuiltIn (track, 0, nullptr);
+                const bool applied = (float) track[ids::tuneAmount] > 0.5f && (bool) track[ids::compOn];
+                const bool saved = fxpresets::save (track, "Prueba Studoo", error);
+                fxpresets::clearEffects (track, nullptr);
+                const bool cleared = ! track.hasProperty (ids::tuneAmount);
+                const bool loaded = fxpresets::load (track, fxpresets::folder().getChildFile ("Prueba Studoo.studoofx"), nullptr);
+                check (applied && saved && cleared && loaded && (float) track[ids::tuneAmount] > 0.5f && (bool) track[ids::compOn],
+                       "Presets de efectos: se aplican, se guardan, se quitan y se vuelven a cargar");
+                fxpresets::folder().getChildFile ("Prueba Studoo.studoofx").deleteFile();
+
+                // Cuenta atrás: el transporte espera 4 tiempos
+                Project c;
+                auto eOwned = std::make_unique<AudioEngine>();
+                auto& e = *eOwned;
+                e.prepare (sampleRate, blockSize);
+                e.updateFromProject (c.getState(), cache);
+                e.startCountIn (4);
+                e.play();
+                renderSeconds (e, 1.0);
+                const double during = e.getPlayPosition();
+                renderSeconds (e, 1.5);   // 4 tiempos a 140 BPM = 1,7 s
+                check (during < 0.01 && e.getPlayPosition() > 1.0, "Cuenta atrás: espera 4 tiempos y luego empieza");
+
+                // Escucharse con efectos: lo que entra por el micrófono suena por su pista
+                Project m;
+                for (auto chn : m.channels()) chn.setProperty (ids::muted, true, nullptr);
+                auto mOwned = std::make_unique<AudioEngine>();
+                auto& me = *mOwned;
+                me.prepare (sampleRate, blockSize);
+                me.updateFromProject (m.getState(), cache);
+                auto runInput = [&] (int monitor)
+                {
+                    me.setMonitorTrack (monitor);
+                    juce::AudioBuffer<float> in (2, blockSize), out (2, blockSize);
+                    float level = 0.0f;
+                    for (int b = 0; b < 40; ++b)
+                    {
+                        for (int i = 0; i < blockSize; ++i)
+                        {
+                            const float v = 0.3f * (float) std::sin ((b * blockSize + i) * 0.05);
+                            in.setSample (0, i, v); in.setSample (1, i, v);
+                        }
+                        out.clear();
+                        me.render (in.getArrayOfReadPointers(), 2, out.getArrayOfWritePointers(), 2, blockSize);
+                        level = juce::jmax (level, out.getMagnitude (0, 0, blockSize));
+                    }
+                    return level;
+                };
+                check (runInput (0) < 1.0e-4f && runInput (7) > 0.05f, "Escucharse con efectos: el micrófono suena solo si lo activas");
             }
 
             // Modo directo: un patrón lanzado suena; al pararlo, se calla en el siguiente compás

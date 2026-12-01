@@ -257,6 +257,48 @@ namespace
                              { true, 1.4f, 0.1f, 0.7f }, {} });
             c.kF0 = 200; c.kF1 = 50; c.kClick = 0.6; c.kDrive = 3.5; c.extraDrive = 0.25;
         }
+        // --- Drum & Bass ---------------------------------------------------------------------------------------------------
+        {
+            auto& c = add ({ "dnb", "Drum & Bass", "Rápido (170 BPM): bombo seco, caja con mucho golpe y hi-hats brillantes.",
+                             { { "kick", "Bombo" }, { "kick2", "Bombo corto" }, { "snare", "Caja" }, { "snare2", "Caja 2" },
+                               { "rim", "Rim" }, { "hihat", "Hi-hat" }, { "openhat", "Hi-hat abierto" }, { "ride", "Ride" },
+                               { "shaker", "Shaker" }, { "crash", "Platillo" } },
+                             {}, {} });
+            c.kF0 = 190; c.kF1 = 58; c.kPitchDecay = 36; c.kAmpDecay = 11; c.kClick = 0.6; c.kDrive = 2.4; c.kLen = 0.4;
+            c.sTone = 250; c.sToneDecay = 26; c.sNoiseDecay = 16; c.sHP = 900; c.sCentre = 5200; c.sNoise = 0.9; c.room = 0.12;
+            c.hTune = 1.15; c.hDecay = 65;
+        }
+        // --- Hyperpop ---------------------------------------------------------------------------------------------------------
+        {
+            auto& c = add ({ "hyperpop", "Hyperpop", "Exagerado y brillante: bombos saturados, chasquidos y efectos agudos.",
+                             { { "kick", "Bombo" }, { "kick2", "Bombo corto" }, { "snare", "Caja" }, { "clap", "Palmada" },
+                               { "snap", "Chasquido" }, { "hihat", "Hi-hat" }, { "openhat", "Hi-hat abierto" }, { "perc", "Perc" },
+                               { "laser", "Láser" }, { "crash", "Platillo" } },
+                             { true, 1.6f, 0.12f, 0.9f }, {} });
+            c.kF0 = 230; c.kF1 = 55; c.kClick = 0.8; c.kDrive = 4.0; c.extraDrive = 0.35;
+            c.sTone = 300; c.sCentre = 6500; c.hTune = 1.3; c.percF0 = 1600; c.percF1 = 1100;
+        }
+        // --- Rock / Indie ------------------------------------------------------------------------------------------------------
+        {
+            auto& c = add ({ "rock", "Rock / Indie", "Batería de banda: bombo redondo, caja con sala, toms y platillos.",
+                             { { "kick", "Bombo" }, { "snare", "Caja" }, { "snare2", "Caja (rim)" }, { "hihat", "Hi-hat" },
+                               { "openhat", "Hi-hat abierto" }, { "ride", "Ride" }, { "crash", "Platillo" }, { "tomhi", "Tom agudo" },
+                               { "tommid", "Tom medio" }, { "tomlo", "Tom de suelo" }, { "tambourine", "Pandereta" } },
+                             {}, {} });
+            c.kF0 = 130; c.kF1 = 55; c.kPitchDecay = 22; c.kAmpDecay = 8; c.kClick = 0.45; c.kDrive = 1.4;
+            c.sTone = 200; c.sToneDecay = 14; c.sNoiseDecay = 11; c.sHP = 400; c.sCentre = 3200; c.sToneAmt = 0.8;
+            c.hTune = 0.9; c.hDecay = 40; c.hNoise = 0.45; c.room = 0.35; c.roomSize = 0.6;
+        }
+        // --- Tech house -------------------------------------------------------------------------------------------------------
+        {
+            auto& c = add ({ "techhouse", "Tech house", "Para la pista de baile: bombo grueso, palmada seca y percusiones con groove.",
+                             { { "kick", "Bombo" }, { "kick3", "Bombo largo" }, { "clap", "Palmada" }, { "rim", "Rim" },
+                               { "hihat", "Hi-hat" }, { "hihat2", "Hi-hat corto" }, { "openhat", "Hi-hat abierto" },
+                               { "shaker", "Shaker" }, { "perc", "Perc" }, { "conga", "Conga" }, { "cowbell", "Cencerro" } },
+                             { true, 0.7f, 0.04f, 0.4f }, {} });
+            c.kF0 = 150; c.kF1 = 48; c.kPitchDecay = 26; c.kAmpDecay = 6; c.kClick = 0.5; c.kDrive = 2.2;
+            c.cHP = 1000; c.cCentre = 1400; c.cTail = 18; c.hDecay = 70; c.hOpenDecay = 8;
+        }
         // --- Efectos (FX) ---------------------------------------------------------------------------------------------------
         {
             KitInfo fx { "fx", "Efectos (FX)", "Sonidos para transiciones y momentos especiales: subidas, impactos, caídas y más.",
@@ -327,6 +369,14 @@ const std::vector<SynthPreset>& synthPresets()
         { "Pad de tabla",        "Fondo que cambia de color con el LFO",      5, 0.9f,   1.0f,  0.85f, 1.8f,  4000.0f,  0.2f,  16.0f, 60, 0.4f,  2 },
         { "Lead de tabla",       "Melodía gruesa y moderna",                  5, 0.005f, 0.3f,  0.8f,  0.2f,  9000.0f,  0.25f, 10.0f, 72, 0.75f, 2 },
         { "Bajo reese",          "Bajo ancho del drum and bass y el dubstep", 5, 0.005f, 0.4f,  0.9f,  0.2f,  1500.0f,  0.3f,  25.0f, 36, 0.66f, 2 },
+        // Supersaw y 3 osciladores
+        { "Supersaw trance",     "Acordes enormes de la música electrónica",  6, 0.01f,  0.5f,  0.8f,  0.5f,  9000.0f,  0.15f, 10.0f, 60 },
+        { "Lead supersaw",       "Melodía ancha y brillante para el drop",    6, 0.005f, 0.3f,  0.85f, 0.25f, 12000.0f, 0.2f,  7.0f,  72 },
+        { "Pad supersaw",        "Fondo ancho que entra despacio",            6, 0.6f,   1.0f,  0.8f,  1.5f,  4500.0f,  0.1f,  14.0f, 60 },
+        { "Hyperpop lead",       "Agudo, brillante y algo desafinado",        6, 0.002f, 0.2f,  0.9f,  0.15f, 16000.0f, 0.25f, 18.0f, 84 },
+        { "3 osciladores: bajo", "Bajo gordo con sierra, cuadrada y sub",     7, 0.003f, 0.3f,  0.8f,  0.1f,  1200.0f,  0.3f,  6.0f,  36 },
+        { "3 osciladores: lead", "Melodía clásica con mucho cuerpo",          7, 0.005f, 0.25f, 0.8f,  0.2f,  7000.0f,  0.25f, 9.0f,  72 },
+        { "3 osciladores: pad",  "Fondo grueso y cálido",                     7, 0.5f,   1.0f,  0.8f,  1.2f,  2500.0f,  0.1f,  12.0f, 60 },
     };
     return list;
 }
@@ -778,7 +828,11 @@ juce::AudioBuffer<float> render (const juce::String& kitId, const juce::String& 
     if (! listed)
         return {};
 
-    const auto& c = kit->character;
+    return renderWith (kit->character, sound, sr);
+}
+
+juce::AudioBuffer<float> renderWith (const Character& c, const juce::String& sound, double sr)
+{
     const double tail = c.room > 0.0 ? 0.3 + 0.9 * c.roomSize : 0.0;
     auto make = [sr, tail] (double seconds) { return Gen (sr, seconds + tail); };
     const double pt = c.percTune;

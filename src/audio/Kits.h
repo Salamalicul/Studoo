@@ -69,6 +69,8 @@ namespace studoo::kits
 
     // Genera el sonido (buffer vacío si no existe)
     juce::AudioBuffer<float> render (const juce::String& kitId, const juce::String& soundId, double sampleRate);
+    // Sinte de batería: el mismo generador con tu propio "carácter"
+    juce::AudioBuffer<float> renderWith (const Character&, const juce::String& soundId, double sampleRate);
 
     // ------------------------------------------------------------------------
     //  Sonidos de sintetizador ya preparados

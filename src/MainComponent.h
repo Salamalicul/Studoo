@@ -90,6 +90,9 @@ namespace studoo
         void exportSong (bool mp3, double maxSeconds = -1.0);
         void exportVideo (int style, juce::Colour colour, int width, int height);
         void showVisualizer();
+        void showHistory();
+        void exportZip();
+        bool loadProjectOrZip (const juce::File&, juce::String& error);
         void recoverPlayed();                 // "Recuperar lo que tocaste"
         void newFromTemplate (const juce::String& id);
         static juce::File findLame();

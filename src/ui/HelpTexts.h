@@ -84,7 +84,7 @@ namespace studoo::help
         "- \"Slide\": las notas nuevas se deslizan desde la anterior (llevan una flecha).\n"
         "- Notas fantasma: las de los otros canales se ven en su color. Doble clic en una = editar ese canal.\n"
         "- Herramientas > Generar una idea: melodía, bajo, acordes o arpegio en tu escala. También humanizar, "
-        "unir y partir notas.\n\n"
+        "unir y partir notas, acordes por grados (I - V - VI - IV...), rasgueo, voltear e invertir.\n\n"
         "Arriba eliges qué canal (instrumento) estás editando. Las notas son del patrón actual.\n"
         "Para el 808: haz notas largas, y si solapas dos notas el tono se \"desliza\" (glide).";
 

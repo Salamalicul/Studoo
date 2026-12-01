@@ -112,7 +112,11 @@ StudooLookAndFeel::StudooLookAndFeel()
 {
     regularFace = studoo::regularFace();
     boldFace = studoo::boldFace();
+    refreshColours();
+}
 
+void StudooLookAndFeel::refreshColours()
+{
     auto scheme = getDarkColourScheme();
     scheme.setUIColour (ColourScheme::windowBackground, Colours::background);
     scheme.setUIColour (ColourScheme::widgetBackground, Colours::panelLight);

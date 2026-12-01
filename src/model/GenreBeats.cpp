@@ -108,6 +108,48 @@ namespace
               "Ambiente", "Pad techno", "x---------------",
               { { 57, 60, 64, 0 }, { 57, 60, 64, 0 }, { 57, 60, 65, 0 }, { 55, 59, 62, 0 } } },
 
+            // --- Drum & Bass: 172 BPM, el "two-step" -------------------------------------------------
+            { { "dnb", "Drum & Bass", 172.0 }, "dnb",
+              { { "kick",    "x.........x....." },
+                { "snare",   "....x.......x..." },
+                { "hihat",   "x.x.x.x.x.x.x.x." },
+                { "ride",    "..x...x...x...x." },
+                { "shaker",  ".x.x.x.x.x.x.x.x" } },
+              BassKind::synth, "Bajo reese", "Bajo reese", "x-------x---x---", { 38, 38, 34, 36 },
+              "Pad supersaw", "Pad DnB", "x---------------",
+              { { 62, 65, 69, 0 }, { 62, 65, 69, 0 }, { 58, 62, 65, 0 }, { 60, 64, 67, 0 } } },
+
+            // --- Hyperpop: 160 BPM, todo exagerado ------------------------------------------------------
+            { { "hyperpop", "Hyperpop", 160.0 }, "hyperpop",
+              { { "kick",  "x.....x...x....." },
+                { "clap",  "....x.......x..." },
+                { "hihat", "xxx.xxx.xxx.xxxx" },
+                { "snap",  "..............x." } },
+              BassKind::bass808, "808 distorsionado", "808 hyperpop", "x-----x---x-----", { 41, 38, 36, 43 },
+              "Hyperpop lead", "Lead hyperpop", "x.x...x.x...x.x.",
+              { { 65, 69, 72, 0 }, { 62, 65, 69, 0 }, { 60, 64, 67, 0 }, { 67, 71, 74, 0 } } },
+
+            // --- Rock: 120 BPM, batería de banda -------------------------------------------------------
+            { { "rock", "Rock / Indie", 120.0 }, "rock",
+              { { "kick",  "x.....x.x......." },
+                { "snare", "....x.......x..." },
+                { "hihat", "x.x.x.x.x.x.x.x." },
+                { "crash", "x..............................................................." } },
+              BassKind::synth, "3 osciladores: bajo", "Bajo rock", "x.x.x.x.x.x.x.x.", { 40, 36, 43, 38 },
+              "3 osciladores: pad", "Guitarra sinte", "x-------x-------",
+              { { 52, 55, 59, 64 }, { 48, 52, 55, 60 }, { 55, 59, 62, 67 }, { 50, 54, 57, 62 } } },
+
+            // --- Tech house: 126 BPM, groove para bailar ----------------------------------------------------
+            { { "techhouse", "Tech house", 126.0 }, "techhouse",
+              { { "kick",    "x...x...x...x..." },
+                { "clap",    "....x.......x..." },
+                { "openhat", "..x...x...x...x." },
+                { "hihat2",  "x.xxx.xxx.xxx.xx" },
+                { "conga",   "...x......x..x.." } },
+              BassKind::synth, "Bajo sinte", "Bajo tech house", ".x.x.xx..x.x.xx.", { 41, 41, 41, 43 },
+              nullptr, nullptr, nullptr,
+              { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 } } },
+
             // --- Afrobeat: 105 BPM, congas y shaker ---------------------------------------------
             { { "afrobeat", "Afrobeat", 105.0 }, "afrobeat",
               { { "kick",   "x.....x.x......." },

@@ -399,20 +399,29 @@ bool Project::loadFromFile (const juce::File& f, juce::String& error)
 
     file = f;
 
-    // Si un sample no está en su ruta original, lo buscamos junto al proyecto
+    // Si un sample no está en su ruta original, lo buscamos junto al proyecto (o en "Samples").
+    // Sirve también para proyectos hechos en otro ordenador (aunque sea Windows con rutas "C:\\...").
+    auto relink = [&f] (juce::ValueTree node)
+    {
+        const auto path = node[ids::sample].toString();
+        if (path.isEmpty() || path.startsWith ("builtin:"))
+            return;
+        if (juce::File::isAbsolutePath (path) && juce::File (path).existsAsFile())
+            return;
+        const auto fileName = path.replaceCharacter ('\\', '/').fromLastOccurrenceOf ("/", false, false);
+        if (fileName.isEmpty() || fileName.contains (".."))
+            return;
+        auto local = f.getParentDirectory().getChildFile (fileName);
+        auto inSamples = f.getParentDirectory().getChildFile ("Samples").getChildFile (fileName);
+        if (inSamples.existsAsFile())  node.setProperty (ids::sample, inSamples.getFullPathName(), nullptr);
+        else if (local.existsAsFile()) node.setProperty (ids::sample, local.getFullPathName(), nullptr);
+    };
     for (auto ch : channels())
     {
-        const auto path = ch[ids::sample].toString();
-        if (path.isEmpty() || path.startsWith ("builtin:") || juce::File::isAbsolutePath (path) == false)
-            continue;
-        juce::File sampleFile (path);
-        if (! sampleFile.existsAsFile())
-        {
-            auto local = f.getParentDirectory().getChildFile (sampleFile.getFileName());
-            auto inSamples = f.getParentDirectory().getChildFile ("Samples").getChildFile (sampleFile.getFileName());
-            if (local.existsAsFile())          ch.setProperty (ids::sample, local.getFullPathName(), nullptr);
-            else if (inSamples.existsAsFile()) ch.setProperty (ids::sample, inSamples.getFullPathName(), nullptr);
-        }
+        relink (ch);
+        for (auto zone : ch)
+            if (zone.hasType (ids::ZONE))
+                relink (zone);
     }
     dirty = false;
     return true;
@@ -459,10 +468,147 @@ void Project::changed (bool affectsSavedData)
     sendChangeMessage();
 }
 
-void Project::valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier& id)
+void Project::valueTreePropertyChanged (juce::ValueTree& tree, const juce::Identifier& id)
 {
     const bool uiOnly = (id == ids::selectedChannel || id == ids::selectedLane || id == ids::nextUid);
+    if (! uiOnly)
+        nameChange (tree, id, false);
     changed (! uiOnly);
+}
+
+void Project::nameChange (const juce::ValueTree& tree, const juce::Identifier& property, bool added)
+{
+    if (undoManager.isPerformingUndoRedo() || transactionNamed)
+        return;
+    auto u = [] (const char* t) { return juce::String::fromUTF8 (t); };
+    // Nombre del control en español (si no está en la lista, el nombre interno)
+    auto prop = [&u] (const juce::Identifier& id) -> juce::String
+    {
+        static const std::pair<const char*, const char*> names[] = {
+            { "volume", "volumen" }, { "pan", "panorama" }, { "muted", "silencio" }, { "solo", "solo" }, { "name", "nombre" },
+            { "eqLow", "graves" }, { "eqMid", "medios" }, { "eqHigh", "agudos" }, { "compOn", "compresor" },
+            { "compThreshold", "umbral del compresor" }, { "compRatio", "ratio del compresor" }, { "delayMix", "eco" },
+            { "delayTime", "tiempo del eco" }, { "delayFeedback", "repeticiones del eco" }, { "reverbMix", "reverb" },
+            { "reverbSize", "tamaño de la reverb" }, { "trackFilter", "filtro" }, { "distortion", "distorsión" },
+            { "chorusMix", "chorus" }, { "sidechain", "sidechain" }, { "sendLevel", "envío" }, { "sendTo", "envío" },
+            { "limiter", "limitador" }, { "tuneAmount", "autotune" }, { "gateThreshold", "puerta" }, { "maximize", "maximizador" },
+            { "flangerMix", "flanger" }, { "phaserMix", "phaser" }, { "stereoWidth", "ancho" }, { "multiband", "multibanda" },
+            { "vocoderMix", "vocoder" }, { "cutoff", "filtro" }, { "resonance", "resonancia" }, { "attack", "ataque" },
+            { "decay", "caída" }, { "sustain", "sostenido" }, { "release", "relajación" }, { "wave", "onda" },
+            { "sample", "sample" }, { "root", "nota base" }, { "glide", "glide" }, { "drive", "distorsión" },
+            { "mixer", "pista del mezclador" }, { "length", "duración" }, { "start", "posición" }, { "pitch", "tono" },
+            { "velocity", "fuerza" }, { "layers", "capas" }, { "colour", "color" } };
+        for (auto& [id2, es] : names)
+            if (id == juce::Identifier (id2))
+                return u (es);
+        return id.toString();
+    };
+    juce::String name;
+    const auto type = tree.getType();
+    const bool isProperty = property.isValid();
+    if (type == ids::NOTE)          name = isProperty ? u ("Nota cambiada") : added ? u ("Nota añadida") : u ("Nota borrada");
+    else if (type == ids::STEPSET)  name = u ("Pasos del secuenciador");
+    else if (type == ids::CLIP)     name = isProperty ? u ("Bloque movido o cambiado") : added ? u ("Bloque añadido a la playlist") : u ("Bloque borrado");
+    else if (type == ids::POINT || type == ids::LANE) name = u ("Automatización");
+    else if (type == ids::PATTERN)  name = isProperty ? u ("Patrón: ") + prop (property) : added ? u ("Patrón nuevo") : u ("Patrón borrado");
+    else if (type == ids::MARKER)   name = u ("Marcador");
+    else if (type == ids::CHANNEL)
+        name = isProperty ? tree[ids::name].toString() + ": " + prop (property)
+                          : (added ? u ("Canal añadido: ") : u ("Canal borrado: ")) + tree[ids::name].toString();
+    else if (type == ids::TRACK)
+        name = u ("Mezclador (") + tree[ids::name].toString() + "): " + prop (property);
+    else if (type == ids::PROJECT && property == ids::bpm)
+        name = u ("Tempo (BPM)");
+    else if (type == ids::PROJECT)
+        name = u ("Proyecto: ") + prop (property);
+    if (name.isNotEmpty())
+    {
+        undoManager.setCurrentTransactionName (name);
+        transactionNamed = true;
+    }
+}
+
+// ----------------------------------------------------------------------------
+//  Proyecto en .zip
+// ----------------------------------------------------------------------------
+bool Project::exportZip (const juce::File& zip, juce::String& error)
+{
+    auto copy = state.createCopy();
+    juce::ZipFile::Builder builder;
+    juce::StringArray used;
+    auto addSample = [&] (juce::ValueTree node)
+    {
+        const auto path = node[ids::sample].toString();
+        if (path.isEmpty() || path.startsWith ("builtin:") || ! juce::File::isAbsolutePath (path))
+            return;
+        juce::File f (path);
+        if (! f.existsAsFile())
+            return;
+        // Nombres repetidos: "voz.wav", "voz (2).wav"...
+        auto name = f.getFileName();
+        for (int k = 2; used.contains (name); ++k)
+            name = f.getFileNameWithoutExtension() + " (" + juce::String (k) + ")" + f.getFileExtension();
+        used.add (name);
+        builder.addFile (f, 9, "Samples/" + name);
+        // La ruta guardada apunta a un archivo con ese nombre: al abrir, Studoo lo busca en "Samples"
+        node.setProperty (ids::sample, f.getParentDirectory().getChildFile (name).getFullPathName(), nullptr);
+    };
+    for (auto ch : copy.getChildWithName (ids::CHANNELS))
+    {
+        addSample (ch);
+        for (auto zone : ch)
+            if (zone.hasType (ids::ZONE))
+                addSample (zone);
+    }
+    juce::String xml;
+    if (auto x = copy.createXml())
+        xml = x->toString();
+    const auto projectName = juce::File::createLegalFileName (getDisplayName()) + ".studoo";
+    builder.addEntry (new juce::MemoryInputStream (xml.toRawUTF8(), xml.getNumBytesAsUTF8(), true), 9, projectName,
+                      juce::Time::getCurrentTime());
+    zip.deleteFile();
+    juce::FileOutputStream out (zip);
+    if (! out.openedOk() || ! builder.writeToStream (out, nullptr))
+    {
+        error = juce::String::fromUTF8 ("No se pudo crear el archivo .zip.");
+        return false;
+    }
+    return true;
+}
+
+juce::File Project::extractZip (const juce::File& zip, const juce::File& folder, juce::String& error)
+{
+    juce::ZipFile z (zip);
+    juce::File project;
+    // Solo se aceptan un proyecto y sus samples (nada de rutas raras como "../")
+    for (int i = 0; i < z.getNumEntries(); ++i)
+        if (auto* e = z.getEntry (i))
+        {
+            const auto name = e->filename.replaceCharacter ('\\', '/');
+            if (name.contains ("..") || name.startsWith ("/") || name.contains (":"))
+            {
+                error = juce::String::fromUTF8 ("El .zip tiene archivos con rutas no válidas.");
+                return {};
+            }
+        }
+    folder.createDirectory();
+    for (int i = 0; i < z.getNumEntries(); ++i)
+    {
+        auto* e = z.getEntry (i);
+        const auto name = e->filename.replaceCharacter ('\\', '/');
+        if (name.endsWithIgnoreCase (".studoo") && ! name.contains ("/"))
+        {
+            if (z.uncompressEntry (i, folder).wasOk())
+                project = folder.getChildFile (name);
+        }
+        else if (name.startsWith ("Samples/") && ! name.endsWith ("/"))
+        {
+            z.uncompressEntry (i, folder);
+        }
+    }
+    if (! project.existsAsFile())
+        error = juce::String::fromUTF8 ("Este .zip no tiene un proyecto de Studoo.");
+    return project;
 }
 
 // ----------------------------------------------------------------------------

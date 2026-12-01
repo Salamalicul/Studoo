@@ -261,6 +261,67 @@ void InstrumentPanel::setChannel (juce::ValueTree ch)
             controls.add (multi);
             addAndMakeVisible (multi);
 
+            auto* shaping = new juce::TextButton (txt ("Envolvente y filtro"));
+            shaping->setTooltip (txt ("Ataque, caída, sostenido y relajación del sample, un filtro para quitarle agudos "
+                                      "y \"Bucle\" para que se repita mientras mantienes la nota (pads, cuerdas...)."));
+            shaping->onClick = [this, shaping]
+            {
+                auto box = std::make_unique<juce::Component>();
+                struct Panel : juce::Component
+                {
+                    juce::OwnedArray<juce::Component> items;
+                    void paint (juce::Graphics& g) override
+                    {
+                        g.fillAll (Colours::panel);
+                        g.setColour (Colours::text);
+                        g.setFont (Fonts::bold (13.0f));
+                        g.drawText (txt ("Envolvente, filtro y bucle del sample"), 10, 6, getWidth() - 20, 18, juce::Justification::centredLeft);
+                    }
+                    void resized() override
+                    {
+                        int x = 10;
+                        for (auto* c : items)
+                        {
+                            const bool toggle = dynamic_cast<juce::ToggleButton*> (c) != nullptr;
+                            c->setBounds (x, toggle ? 44 : 30, toggle ? 90 : 62, toggle ? 26 : 58);
+                            x += toggle ? 96 : 66;
+                        }
+                    }
+                };
+                auto panel = std::make_unique<Panel>();
+                auto secs2 = [] (double v) { return v < 1.0 ? juce::String ((int) (v * 1000.0)) + " ms" : juce::String (v, 2) + " s"; };
+                auto knob = [&] (const juce::String& label, const juce::String& tip, const juce::Identifier& id,
+                                 double mn, double mx, double def, double skew)
+                {
+                    auto* k = new Knob (label, tip);
+                    k->bind (channel, id, ctx.project.um(), mn, mx, def, skew);
+                    k->getSlider().setColour (juce::Slider::rotarySliderFillColourId, Colours::forChannelType ("sampler"));
+                    panel->items.add (k);
+                    panel->addAndMakeVisible (k);
+                    return k;
+                };
+                knob ("Ataque", txt ("Lo que tarda en llegar al máximo volumen (suave = entrada lenta, como un pad)."), ids::smpAttack, 0.0, 2.0, 0.0, 0.2)->setDisplayFunction (secs2);
+                knob (txt ("Caída"), txt ("Lo que tarda en bajar hasta el sostenido."), ids::smpDecay, 0.005, 4.0, 0.3, 0.5)->setDisplayFunction (secs2);
+                knob ("Sostenido", txt ("Volumen mientras mantienes la nota."), ids::smpSustain, 0.0, 1.0, 1.0, 0.0);
+                knob (txt ("Relajación"), txt ("Lo que tarda en apagarse al soltar la nota (sin one-shot)."), ids::smpRelease, 0.005, 4.0, 0.03, 0.5)->setDisplayFunction (secs2);
+                knob ("Filtro", txt ("Quita agudos: más bajo = más oscuro. Al máximo no hace nada."), ids::smpCutoff, 40.0, 20000.0, 20000.0, 1500.0)
+                    ->setDisplayFunction ([] (double v) { return v >= 19500.0 ? txt ("Abierto") : juce::String ((int) v) + " Hz"; });
+                knob ("Resonancia", txt ("Realza la zona del filtro."), ids::smpReso, 0.0, 1.0, 0.1, 0.0);
+                auto* loop = new juce::ToggleButton ("Bucle");
+                loop->setTooltip (txt ("El sample (entre Inicio y Final) se repite mientras mantienes la nota."));
+                loop->getToggleStateValue().referTo (channel.getPropertyAsValue (ids::smpLoop, ctx.project.um()));
+                makeNonFocusing (*loop);
+                panel->items.add (loop);
+                panel->addAndMakeVisible (loop);
+                panel->setSize (10 + 6 * 66 + 96 + 10, 96);
+                juce::ignoreUnused (box);
+                auto* top = getTopLevelComponent();
+                juce::CallOutBox::launchAsynchronously (std::move (panel), top->getLocalArea (shaping->getParentComponent(), shaping->getBounds()), top);
+            };
+            makeNonFocusing (*shaping);
+            controls.add (shaping);
+            addAndMakeVisible (shaping);
+
             auto* detect = new juce::TextButton (txt ("Trocear por golpes"));
             detect->setTooltip (txt ("Studoo busca cada golpe del sample (bombo, caja...) y lo pone en un trozo: "
                                      "la nota base toca el golpe 1, la siguiente el 2... Ideal para loops de batería."));
@@ -302,7 +363,8 @@ void InstrumentPanel::setChannel (juce::ValueTree ch)
         {
             typeName = "Sintetizador";
             auto* wave = new juce::ComboBox();
-            wave->addItemList ({ "Sierra", "Cuadrada", "Seno", txt ("Triángulo"), "FM", txt ("Tabla de ondas") }, 1);
+            wave->addItemList ({ "Sierra", "Cuadrada", "Seno", txt ("Triángulo"), "FM", txt ("Tabla de ondas"),
+                                 "Supersaw", txt ("3 osciladores") }, 1);
             wave->setTooltip (txt ("Forma de onda: el \"color\" básico del sonido."));
             wave->setSelectedId ((int) channel[ids::wave] + 1, juce::dontSendNotification);
             wave->onChange = [this, wave]
@@ -324,7 +386,7 @@ void InstrumentPanel::setChannel (juce::ValueTree ch)
             addKnob ("Filtro", txt ("Corta los agudos. Más bajo = sonido más oscuro."), ids::cutoff, 40.0, 18000.0, 5000.0, 1500.0)
                 ->setDisplayFunction ([] (double v) { return juce::String ((int) v) + " Hz"; });
             addKnob ("Resonancia", txt ("Realza la zona del filtro (sonido más \"chillón\")."), ids::resonance, 0.0, 1.0, 0.2);
-            addKnob ("Desafinar", txt ("Separa los dos osciladores: sonido más ancho."), ids::detune, 0.0, 50.0, 8.0)
+            addKnob ("Desafinar", txt ("Separa los osciladores: sonido más ancho. En Supersaw, cuánto se separan las 7 sierras."), ids::detune, 0.0, 50.0, 8.0)
                 ->setValueSuffix (" cents", 0);
             addKnob ("Timbre", txt ("En FM: cuánto se modula (más = más metálico y brillante). En Tabla de ondas: "
                                     "cambia la forma de la onda de suave (seno) a fuerte (cuadrada)."),
