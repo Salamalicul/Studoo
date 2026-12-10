@@ -173,6 +173,7 @@ std::shared_ptr<Snapshot> Snapshot::build (const juce::ValueTree& state)
                 const auto data = item[ids::data].toString();
                 const auto vels = juce::StringArray::fromTokens (item[ids::stepVel].toString(), ",", "");
                 const auto pitches = juce::StringArray::fromTokens (item[ids::stepPitch].toString(), ",", "");
+                const auto shifts = juce::StringArray::fromTokens (item[ids::stepShift].toString(), ",", "");
                 const double stepLength = ch.type == ChannelType::bass808 ? 4.0 : 1.0;
                 for (int s = 0; s < juce::jmin (data.length(), (int) ps.length); ++s)
                     if (data[s] == '1')
@@ -180,8 +181,10 @@ std::shared_ptr<Snapshot> Snapshot::build (const juce::ValueTree& state)
                         // Editor de pasos: fuerza y tono de cada golpe (con valores seguros)
                         const float vel = s < vels.size() && vels[s].isNotEmpty() ? juce::jlimit (0, 100, vels[s].getIntValue()) / 100.0f : 0.85f;
                         const int pitch = juce::jlimit (0, 127, ch.root + (s < pitches.size() ? juce::jlimit (-24, 24, pitches[s].getIntValue()) : 0));
+                        // Microtiempo: el paso puede ir un poquito antes o después
+                        const double shift = s < shifts.size() ? juce::jlimit (-50, 50, shifts[s].getIntValue()) / 100.0 : 0.0;
                         if (vel > 0.0f)
-                            notes.push_back ({ (double) s, stepLength, pitch, vel });
+                            notes.push_back ({ juce::jmax (0.0, (double) s + shift), stepLength, pitch, vel });
                     }
             }
             else if (item.hasType (ids::NOTE))
@@ -236,6 +239,7 @@ std::shared_ptr<Snapshot> Snapshot::build (const juce::ValueTree& state)
         if ((bool) c.getProperty (ids::stretch, false))
             cs.timeRatio = juce::jlimit (0.25, 4.0, (double) snap->bpm / (double) num (c, ids::recordBpm, 40.0f, 250.0f, snap->bpm));
         cs.pitchRatio = std::pow (2.0, (double) juce::roundToInt (num (c, ids::clipPitch, -12.0f, 12.0f, 0.0f)) / 12.0);
+        cs.timeRatio /= num (c, ids::stretchRatio, 0.25f, 4.0f, 1.0f);   // estirado a mano
         cs.fadeIn = juce::jmin (cs.length * 0.5, pos (c[ids::fadeIn], maxSong));
         cs.fadeOut = juce::jmin (cs.length * 0.5, pos (c[ids::fadeOut], maxSong));
 
@@ -318,6 +322,12 @@ std::shared_ptr<Snapshot> Snapshot::build (const juce::ValueTree& state)
         m.transAttack = num (t, ids::transAttack, -1.0f, 1.0f, 0.0f);
         m.transSustain = num (t, ids::transSustain, -1.0f, 1.0f, 0.0f);
         m.multiband = num (t, ids::multiband, 0.0f, 1.0f, 0.0f);
+        m.bitcrush = num (t, ids::bitcrush, 0.0f, 1.0f, 0.0f);
+        m.deEss = num (t, ids::deEss, 0.0f, 1.0f, 0.0f);
+        m.tape = num (t, ids::tape, 0.0f, 1.0f, 0.0f);
+        m.envFilter = num (t, ids::envFilter, 0.0f, 1.0f, 0.0f);
+        m.roomType = juce::jlimit (0, 4, (int) t.getProperty (ids::roomType, 0));
+        m.roomMix = num (t, ids::roomMix, 0.0f, 1.0f, 0.3f);
         {
             const int src = (int) t.getProperty (ids::vocoderSource, 0);
             m.vocoderSource = (i > 0 && src > 0 && src < numMixerTracks && src != i) ? src : 0;

@@ -139,6 +139,26 @@ TrackFxPanel::TrackFxPanel (AppContext& c, int trackIndex) : ctx (c), index (tra
                                     (juce::Component*) peakParam, (juce::Component*) peakAmount })
             c->setEnabled (false);
 
+    // --- Color y espacio ------------------------------------------------------------------------
+    bitcrush = knob ("Bitcrusher", txt ("Menos calidad a propósito: el sonido de los videojuegos antiguos, \"roto\" y con grano."),
+                     ids::bitcrush, 0.0, 1.0, 0.0);
+    bitcrush->setDisplayFunction (percent);
+    deEss = knob ("De-esser", txt ("Quita las \"eses\" que pitan en la voz (ssss) sin tocar el resto."), ids::deEss, 0.0, 1.0, 0.0);
+    deEss->setDisplayFunction (percent);
+    tape = knob (txt ("Cinta"), txt ("Saturación de cinta: el sonido cálido y redondo de los estudios analógicos."), ids::tape, 0.0, 1.0, 0.0);
+    tape->setDisplayFunction (percent);
+    envFilter = knob ("Auto-wah", txt ("Filtro con envolvente: se abre con cada golpe (\"uá\"). Muy bueno en bajos y guitarras."),
+                      ids::envFilter, 0.0, 1.0, 0.0);
+    envFilter->setDisplayFunction (percent);
+    roomType = combo (txt ("Reverb de sala real: suena como si estuvieras en ese sitio."));
+    const juce::StringArray rooms { txt ("Sin sala"), txt ("Estudio (pequeño)"), txt ("Sala de conciertos"), txt ("Pasillo"), txt ("Iglesia (enorme)") };
+    for (int i = 0; i < rooms.size(); ++i)
+        roomType->addItem (rooms[i], i + 1);
+    roomType->setSelectedId ((int) track.getProperty (ids::roomType, 0) + 1, juce::dontSendNotification);
+    roomType->onChange = [this] { ctx.project.beginTransaction(); track.setProperty (ids::roomType, roomType->getSelectedId() - 1, ctx.project.um()); };
+    roomMix = knob (txt ("Sala"), txt ("Cuánto se oye la sala."), ids::roomMix, 0.0, 1.0, 0.3);
+    roomMix->setDisplayFunction (percent);
+
     addAndMakeVisible (presetButton);
     presetButton.setButtonText (txt ("Presets de efectos"));
     presetButton.setTooltip (txt ("Carga una cadena de efectos ya preparada (voz trap, voz pop, master...) o guarda la tuya "
@@ -148,7 +168,7 @@ TrackFxPanel::TrackFxPanel (AppContext& c, int trackIndex) : ctx (c), index (tra
 
     ctx.engine.setPitchAnalysis (index, true);
     startTimerHz (12);
-    setSize (pad * 3 + 8 * knobW + rightW, 470);
+    setSize (pad * 3 + 8 * knobW + rightW, 560);
 }
 
 TrackFxPanel::~TrackFxPanel()
@@ -221,6 +241,16 @@ void TrackFxPanel::resized()
 {
     auto area = getLocalBounds().reduced (pad);
     presetButton.setBounds (area.withHeight (22).removeFromRight (170).translated (0, -6));
+    // Fila de abajo (todo el ancho): color y espacio
+    {
+        auto bottom = area.removeFromBottom (knobH);
+        area.removeFromBottom (rowGap);
+        for (auto* k : { bitcrush, deEss, tape, envFilter })
+            k->setBounds (bottom.removeFromLeft (knobW + 10));
+        bottom.removeFromLeft (20);
+        roomType->setBounds (bottom.removeFromLeft (200).withSizeKeepingCentre (196, 26));
+        roomMix->setBounds (bottom.removeFromLeft (knobW + 6));
+    }
     area.removeFromTop (rowGap);   // título
     // Columna derecha: modulación, dinámica, vocoder, controlador de picos
     {
@@ -311,6 +341,8 @@ void TrackFxPanel::paint (juce::Graphics& g)
     title (transAttack->getX(), transAttack->getY() - 16, txt ("TRANSITORIOS · COMPRESOR MULTIBANDA"));
     title (vocoderSource->getX(), vocoderMix->getY() - 16, txt ("VOCODER (VOZ DE ROBOT)"));
     title (peakTarget->getX(), peakAmount->getY() - 16, txt ("CONTROLADOR DE PICOS"));
+    title (bitcrush->getX(), bitcrush->getY() - 16, txt ("COLOR: BITCRUSHER · DE-ESSER · CINTA · AUTO-WAH"));
+    title (roomType->getX(), bitcrush->getY() - 16, txt ("REVERB DE SALA REAL"));
     g.setColour (Colours::outline);
     g.drawVerticalLine (flanger->getX() - pad / 2 - 1, 30.0f, (float) getHeight() - pad);
 

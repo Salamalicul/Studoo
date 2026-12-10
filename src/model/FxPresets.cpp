@@ -11,7 +11,8 @@ const std::vector<juce::Identifier>& effectIds()
             ids::delayMix, ids::delayTime, ids::delayFeedback, ids::reverbMix, ids::reverbSize,
             ids::trackFilter, ids::distortion, ids::chorusMix, ids::limiter,
             ids::gateThreshold, ids::tuneAmount, ids::tuneRoot, ids::tuneScale, ids::rhythmMode, ids::rhythmMix, ids::maximize,
-            ids::flangerMix, ids::phaserMix, ids::modRate, ids::stereoWidth, ids::transAttack, ids::transSustain, ids::multiband };
+            ids::flangerMix, ids::phaserMix, ids::modRate, ids::stereoWidth, ids::transAttack, ids::transSustain, ids::multiband,
+            ids::bitcrush, ids::deEss, ids::tape, ids::envFilter, ids::roomType, ids::roomMix };
         for (int b = 0; b < numEqBands; ++b)
             for (auto* what : { "Freq", "Gain", "Q" })
                 v.push_back (peqId (what, b));
@@ -37,7 +38,7 @@ namespace
                                        { "tuneAmount", 0.6 }, { "eqHigh", 3 }, { "eqLow", -3 }, { "reverbMix", 0.15 },
                                        { "delayMix", 0.12 }, { "delayTime", 0.75 } } },
             { "Voz pop natural",     { { "gateThreshold", -55 }, { "compOn", 1 }, { "compThreshold", -18 }, { "compRatio", 3 },
-                                       { "tuneAmount", 0.25 }, { "eqHigh", 2 }, { "eqLow", -2 }, { "reverbMix", 0.22 }, { "reverbSize", 0.6 } } },
+                                       { "tuneAmount", 0.25 }, { "eqHigh", 2 }, { "eqLow", -2 }, { "deEss", 0.4 }, { "roomType", 2 }, { "roomMix", 0.25 } } },
             { "Voz de radio (teléfono)", { { "trackFilter", 0.45 }, { "eqHigh", -8 }, { "distortion", 0.2 }, { "compOn", 1 },
                                            { "compThreshold", -22 }, { "compRatio", 6 } } },
             { "Voz robot",           { { "tuneAmount", 1.0 }, { "chorusMix", 0.3 }, { "compOn", 1 }, { "compThreshold", -18 } } },
@@ -45,7 +46,9 @@ namespace
             { "Batería con pegada",  { { "transAttack", 0.5 }, { "compOn", 1 }, { "compThreshold", -16 }, { "compRatio", 4 }, { "eqHigh", 2 } } },
             { "Pad ancho",           { { "stereoWidth", 1.8 }, { "chorusMix", 0.4 }, { "reverbMix", 0.4 }, { "reverbSize", 0.85 } } },
             { "Master final",        { { "multiband", 0.3 }, { "maximize", 4 }, { "limiter", 1 } } },
-            { "Lo-fi",               { { "trackFilter", -0.35 }, { "distortion", 0.15 }, { "chorusMix", 0.2 }, { "eqHigh", -4 } } },
+            { "Lo-fi",               { { "trackFilter", -0.35 }, { "tape", 0.5 }, { "bitcrush", 0.25 }, { "chorusMix", 0.2 }, { "eqHigh", -4 } } },
+            { "Voz en la iglesia",   { { "compOn", 1 }, { "compThreshold", -18 }, { "roomType", 4 }, { "roomMix", 0.45 }, { "deEss", 0.3 } } },
+            { "Bajo funky (auto-wah)", { { "envFilter", 0.8 }, { "compOn", 1 }, { "compThreshold", -20 }, { "tape", 0.3 } } },
         };
         return list;
     }

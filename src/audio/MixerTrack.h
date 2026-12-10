@@ -28,6 +28,7 @@ namespace studoo
         void setPlugin (juce::AudioPluginInstance* p, int slot = 0) { if (juce::isPositiveAndBelow (slot, numFxSlots)) plugins[(size_t) slot] = p; }
         void ensureDelay();   // reserva la memoria del eco (hilo principal, con el candado del motor)
         void ensureRhythm() { rhythm.ensureMemory(); }
+        void setRoom (int type) { room.setRoom (type); }   // hilo principal (reverb de sala real)
         // Vocoder: el motor le pasa la pista de la voz antes de process()
         void applyVocoder (const juce::AudioBuffer<float>& voice, int n, float mix) { vocoder.process (buffer, voice, n, mix); }
         // Dónde va la canción (para el efecto de ritmo), antes de process()
@@ -82,6 +83,8 @@ namespace studoo
         TransientShaper transient;
         MultibandComp multiband;
         Vocoder vocoder;
+        ColourFx colourFx;
+        RoomReverb room;
         double transportPos = 0.0, transportStep = 0.0;
         bool transportPlaying = false;   // cuánto lleva la pista en silencio (para no gastar CPU)
         std::array<std::atomic<float>, 2> peak { 0.0f, 0.0f };

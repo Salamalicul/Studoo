@@ -145,4 +145,47 @@ namespace studoo
 
     // 0 = mono, 1 = igual, 2 = muy ancho (medio/lados)
     void widenStereo (juce::AudioBuffer<float>&, int n, float width);
+
+    // Color: bitcrusher, de-esser, saturación de cinta y filtro con envolvente (auto-wah)
+    class ColourFx
+    {
+    public:
+        void prepare (double sampleRate);
+        void reset();
+        void process (juce::AudioBuffer<float>&, int n, const TrackParams&);
+
+    private:
+        double sr = 44100.0;
+        // Bitcrusher
+        std::array<float, 2> held {};
+        int holdCount = 0;
+        // De-esser
+        std::array<juce::dsp::IIR::Filter<float>, 2> essFilter;
+        float essEnv = 0.0f;
+        // Cinta
+        std::array<float, 2> tapeLp {};
+        // Filtro con envolvente
+        juce::dsp::StateVariableTPTFilter<float> wah;
+        float wahEnv = 0.0f;
+    };
+
+    // Reverb de sala real: convolución con una "respuesta" de sala que Studoo fabrica
+    class RoomReverb
+    {
+    public:
+        void prepare (double sampleRate, int maxBlock);
+        void reset();
+        // Hilo principal: cambia el tipo de sala (fabrica su respuesta y la carga)
+        void setRoom (int type);
+        int getRoom() const { return room; }
+        void process (juce::AudioBuffer<float>&, int n, float mix);
+        // La respuesta de una sala (estéreo): 1 estudio, 2 sala, 3 pasillo, 4 iglesia
+        static juce::AudioBuffer<float> makeImpulse (int type, double sampleRate);
+
+    private:
+        double sr = 44100.0;
+        int room = 0, maxBlockSize = 512;
+        std::unique_ptr<juce::dsp::Convolution> conv;
+        juce::AudioBuffer<float> wet;
+    };
 }

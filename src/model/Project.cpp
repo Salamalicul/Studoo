@@ -959,7 +959,7 @@ int Project::parseStepValue (const juce::String& list, int step, const juce::Ide
             {
                 const auto token = list.substring (start, i).trim();
                 if (token.isEmpty()) return def;
-                return which == ids::stepVel ? juce::jlimit (0, 100, token.getIntValue()) : juce::jlimit (-24, 24, token.getIntValue());
+                return clampStepValue (which, token.getIntValue());
             }
             ++index;
             start = i + 1;
@@ -983,7 +983,7 @@ void Project::setStepValue (juce::ValueTree pattern, int channelUid, int step, c
     auto values = juce::StringArray::fromTokens (set[which].toString(), ",", "");
     while (values.size() <= step)
         values.add (juce::String (stepValueDefault (which)));
-    value = which == ids::stepVel ? juce::jlimit (0, 100, value) : juce::jlimit (-24, 24, value);
+    value = clampStepValue (which, value);
     if (values[step].getIntValue() == value && values[step].isNotEmpty())
         return;
     values.set (step, juce::String (value));
@@ -1153,5 +1153,74 @@ juce::String Project::describeTarget (const AutomationTarget& t)
         owner = "Canal " + findChannel (t.index)[ids::name].toString();
     }
     return owner + juce::String::fromUTF8 (" · ") + AutomationTarget::paramName (t.param);
+}
+
+// ----------------------------------------------------------------------------
+//  Versiones de la canción (arreglos)
+// ----------------------------------------------------------------------------
+juce::String Project::getArrangementName()
+{
+    const auto name = playlist()[ids::arrangement].toString();
+    return name.isNotEmpty() ? name : juce::String::fromUTF8 ("Principal");
+}
+
+juce::StringArray Project::getArrangementNames()
+{
+    juce::StringArray names { getArrangementName() };
+    for (auto a : state.getChildWithName (ids::ARRANGEMENTS))
+        names.addIfNotAlreadyThere (a[ids::name].toString());
+    return names;
+}
+
+void Project::switchArrangement (const juce::String& name)
+{
+    auto arrs = state.getOrCreateChildWithName (ids::ARRANGEMENTS, &undoManager);
+    auto target = arrs.getChildWithProperty (ids::name, name);
+    if (! target.isValid() || name == getArrangementName())
+        return;
+    // Guarda la versión actual con sus bloques
+    juce::ValueTree saved (ids::ARRANGEMENT);
+    saved.setProperty (ids::name, getArrangementName(), nullptr);
+    auto pl = playlist();
+    for (auto c : pl)
+        saved.appendChild (c.createCopy(), nullptr);
+    arrs.removeChild (target, &undoManager);
+    arrs.appendChild (saved, &undoManager);
+    // y pone la elegida
+    pl.removeAllChildren (&undoManager);
+    for (auto c : target)
+        pl.appendChild (c.createCopy(), &undoManager);
+    pl.setProperty (ids::arrangement, name, &undoManager);
+}
+
+void Project::addArrangement (const juce::String& name, bool copyCurrent)
+{
+    auto clean = name.trim().substring (0, 30);
+    if (clean.isEmpty() || getArrangementNames().contains (clean))
+        return;
+    auto arrs = state.getOrCreateChildWithName (ids::ARRANGEMENTS, &undoManager);
+    juce::ValueTree a (ids::ARRANGEMENT);
+    a.setProperty (ids::name, clean, nullptr);
+    if (copyCurrent)
+        for (auto c : playlist())
+            a.appendChild (c.createCopy(), nullptr);
+    arrs.appendChild (a, &undoManager);
+    switchArrangement (clean);
+}
+
+void Project::renameArrangement (const juce::String& newName)
+{
+    auto clean = newName.trim().substring (0, 30);
+    if (clean.isEmpty() || getArrangementNames().contains (clean))
+        return;
+    playlist().setProperty (ids::arrangement, clean, &undoManager);
+}
+
+void Project::deleteArrangement (const juce::String& name)
+{
+    auto arrs = state.getChildWithName (ids::ARRANGEMENTS);
+    auto a = arrs.getChildWithProperty (ids::name, name);
+    if (a.isValid() && name != getArrangementName())
+        arrs.removeChild (a, &undoManager);
 }
 }

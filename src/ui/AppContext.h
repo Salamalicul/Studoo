@@ -13,6 +13,9 @@ namespace studoo
 {
     enum class View { channelRack = 0, pianoRoll, playlist, mixer, automation, learn, numViews };
 
+    // Color de un canal: el que le pusiste tú o, si no, el de su tipo (batería, sinte, 808...)
+    juce::Colour channelColour (const juce::ValueTree& channel);
+
     struct AppContext
     {
         Project& project;

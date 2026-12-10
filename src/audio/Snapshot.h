@@ -135,6 +135,10 @@ namespace studoo
         int peakTarget = 0;         // 0 = sin controlador de picos
         int peakParam = 0;
         float peakAmount = 0.0f;
+        // Studoo 2.4
+        float bitcrush = 0.0f, deEss = 0.0f, tape = 0.0f, envFilter = 0.0f;
+        int roomType = 0;           // 0 = sin reverb de sala
+        float roomMix = 0.3f;
     };
 
     // Formas de las curvas de automatización y del LFO

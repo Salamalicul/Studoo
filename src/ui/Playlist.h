@@ -70,7 +70,8 @@ namespace studoo
         AppContext& ctx;
         Playlist& playlist;
         juce::ValueTree dragClip;
-        enum class DragMode { none, move, resize, trimStart, ruler, loop, automation, select, groupMove } dragMode = DragMode::none;
+        enum class DragMode { none, move, resize, trimStart, ruler, loop, automation, select, groupMove, stretch, fadeIn, fadeOut } dragMode = DragMode::none;
+        double clipStretch = 1.0;
         juce::Rectangle<float> selectBox;
         struct Moving { juce::ValueTree clip; double start; int track; };
         std::vector<Moving> moving;
@@ -114,7 +115,8 @@ namespace studoo
         AppContext& ctx;
         HelpButton helpButton;
         juce::ComboBox patternBox, snapBox;
-        juce::TextButton loopButton, liveButton;
+        juce::TextButton loopButton, liveButton, versionButton;
+        void showVersionMenu();
         juce::Slider zoomSlider;
         juce::Label infoLabel;
         juce::Viewport viewport;

@@ -82,6 +82,7 @@ target_sources(Studoo PRIVATE
     src/ui/Visualizer.cpp
     src/ui/DrumSynth.cpp
     src/ui/HistoryPanel.cpp
+    src/ui/PitchEditor.cpp
     src/ui/Browser.cpp
     src/ui/AudioEditor.cpp
     src/ui/AutomationView.cpp
@@ -160,7 +161,7 @@ if(STUDOO_BUILD_TESTS)
     juce_add_console_app(StudooLearnTest PRODUCT_NAME "StudooLearnTest")
     target_sources(StudooLearnTest PRIVATE tests/LearnTest.cpp ${STUDOO_ENGINE_SOURCES}
         src/Pro.cpp src/ui/Challenges.cpp src/ui/EarGames.cpp src/ui/LearnProgress.cpp
-        src/ui/StudooLookAndFeel.cpp src/ui/Widgets.cpp src/ui/AudioEditor.cpp src/ui/Visualizer.cpp src/ui/DrumSynth.cpp)
+        src/ui/StudooLookAndFeel.cpp src/ui/Widgets.cpp src/ui/AudioEditor.cpp src/ui/Visualizer.cpp src/ui/DrumSynth.cpp src/ui/PitchEditor.cpp)
     target_include_directories(StudooLearnTest PRIVATE src src/ui)
     target_compile_definitions(StudooLearnTest PRIVATE ${STUDOO_DEFINITIONS})
     target_link_libraries(StudooLearnTest

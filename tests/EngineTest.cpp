@@ -950,6 +950,127 @@ int main (int argc, char* argv[])
                 check (runInput (0) < 1.0e-4f && runInput (7) > 0.05f, "Escucharse con efectos: el micrófono suena solo si lo activas");
             }
 
+            // Tanda F: efectos de color, sala real, microtiempo, versiones, estirar y pinchar
+            {
+                auto runFx = [] (TrackParams p, int room, double seconds, bool burst)
+                {
+                    MixerTrack track;
+                    track.prepare (sampleRate, blockSize);
+                    track.setRoom (room);
+                    if (room > 0) juce::Thread::sleep (400);   // la sala se prepara en segundo plano
+                    const int total = (int) (seconds * sampleRate);
+                    juce::AudioBuffer<float> out (2, total);
+                    double phase = 0.0;
+                    for (int pos = 0; pos < total; pos += blockSize)
+                    {
+                        const int n = juce::jmin (blockSize, total - pos);
+                        auto& b = track.getBuffer();
+                        for (int i = 0; i < n; ++i)
+                        {
+                            const bool on = ! burst || pos + i < 4410;
+                            const float v = on ? 0.3f * (float) (std::sin (phase) + 0.5 * std::sin (phase * 13.7)) : 0.0f;
+                            phase += juce::MathConstants<double>::twoPi * 220.0 / sampleRate;
+                            b.setSample (0, i, v); b.setSample (1, i, v);
+                        }
+                        track.process (n, p, 120.0, false);
+                        out.copyFrom (0, pos, b, 0, 0, n);
+                        out.copyFrom (1, pos, b, 1, 0, n);
+                    }
+                    return out;
+                };
+                TrackParams base;
+                base.volume = 1.0f;
+                auto ref = runFx (base, 0, 0.4, false);
+                const char* names[] = { "Bitcrusher", "De-esser", "Cinta", "Auto-wah" };
+                for (int k = 0; k < 4; ++k)
+                {
+                    auto m = base;
+                    if (k == 0) m.bitcrush = 1.0f;
+                    if (k == 1) m.deEss = 1.0f;
+                    if (k == 2) m.tape = 1.0f;
+                    if (k == 3) m.envFilter = 1.0f;
+                    auto o = runFx (m, 0, 0.4, false);
+                    double d = 0.0;
+                    for (int i = 0; i < o.getNumSamples(); ++i) d += std::abs (o.getSample (0, i) - ref.getSample (0, i));
+                    check (isFinite (o) && o.getMagnitude (0, 0, o.getNumSamples()) < 2.0f && d / o.getNumSamples() > 0.002,
+                           (juce::String (names[k]) + ": cambia el sonido sin romperlo").toRawUTF8());
+                }
+                auto dry = runFx (base, 0, 1.5, true);
+                auto roomP = base; roomP.roomType = 4; roomP.roomMix = 0.6f;
+                auto wet = runFx (roomP, 4, 1.5, true);
+                check (dry.getRMSLevel (0, 22050, 22050) < 1.0e-4f && wet.getRMSLevel (0, 22050, 22050) > 0.002f && isFinite (wet),
+                       "Reverb de sala real: la iglesia deja una cola larga");
+                auto ir = RoomReverb::makeImpulse (1, sampleRate), ir4 = RoomReverb::makeImpulse (4, sampleRate);
+                check (ir.getNumSamples() < ir4.getNumSamples() && ir.getNumChannels() == 2, "Reverb de sala: el estudio es más corto que la iglesia");
+
+                // Microtiempo: un paso movido +50% suena medio paso más tarde
+                auto firstHit = [&] (int shift)
+                {
+                    Project p;
+                    auto kick = p.findChannelByBuiltin ("builtin:kick");
+                    for (auto c : p.channels()) if (c != kick) c.setProperty (ids::muted, true, nullptr);
+                    p.setStep (p.getCurrentPattern(), kick[ids::uid], 4, true);
+                    p.setStepValue (p.getCurrentPattern(), kick[ids::uid], 4, ids::stepShift, shift);
+                    auto eOwned = std::make_unique<AudioEngine>();
+                    auto& e = *eOwned;
+                    e.prepare (sampleRate, blockSize);
+                    e.updateFromProject (p.getState(), cache);
+                    e.play();
+                    auto out = renderSeconds (e, 0.6);
+                    for (int i = 0; i < out.getNumSamples(); ++i)
+                        if (std::abs (out.getSample (0, i)) > 0.02f) return i;
+                    return -1;
+                };
+                const int normal = firstHit (0), late = firstHit (50), early = firstHit (-50);
+                check (std::abs ((late - normal) - samplesPerStep * 0.5) < 600 && std::abs ((normal - early) - samplesPerStep * 0.5) < 600,
+                       "Mover pasos: +50% va medio paso más tarde y -50% medio paso antes");
+
+                // Versiones de la canción
+                Project v;
+                const int before = v.playlist().getNumChildren();
+                v.addArrangement ("Remix", false);
+                const bool emptyRemix = v.playlist().getNumChildren() == 0 && v.getArrangementName() == "Remix";
+                v.addClip ("pattern", v.getCurrentPatternUid(), 2, 0.0, 16.0);
+                v.switchArrangement (juce::String::fromUTF8 ("Principal"));
+                const bool back = v.playlist().getNumChildren() == before;
+                v.switchArrangement ("Remix");
+                check (emptyRemix && back && v.playlist().getNumChildren() == 1 && v.getArrangementNames().size() == 2,
+                       "Versiones de la canción: cada una guarda sus bloques");
+
+                // Estirar un trozo de audio: dura más y el audio va más lento
+                Project st;
+                auto rec = st.addChannel (ChannelType::audio, "Voz", 7);
+                rec.setProperty (ids::sample, "builtin:snare", nullptr);
+                auto clip = st.addClip ("audio", rec[ids::uid], 0, 0.0, 8.0);
+                clip.setProperty (ids::stretchRatio, 2.0, nullptr);
+                auto snap = Snapshot::build (st.getState());
+                bool halved = false;
+                for (auto& c : snap->clips) if (c.isAudio) halved = std::abs (c.timeRatio - 0.5) < 1.0e-6;
+                check (halved, "Estirar audio a x2: se lee a mitad de velocidad (sin cambiar el tono)");
+
+                // Pinchar: solo se graba dentro de la zona
+                Project pr;
+                pr.getState().setProperty (ids::playMode, "song", nullptr);
+                auto pe = std::make_unique<AudioEngine>();
+                pe->prepare (sampleRate, blockSize);
+                pe->updateFromProject (pr.getState(), cache);
+                auto recFile = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("studoo-pinchar.wav");
+                juce::String err;
+                pe->setInputChannels (2);
+                pe->setPunch (8.0, 16.0);
+                pe->startRecording (recFile, err);
+                pe->play();
+                juce::AudioBuffer<float> in (2, blockSize), out (2, blockSize);
+                for (int i = 0; i < blockSize; ++i) { in.setSample (0, i, 0.1f); in.setSample (1, i, 0.1f); }
+                for (int b = 0; b < (int) (sampleRate * 2.5 / blockSize); ++b)
+                    pe->render (in.getArrayOfReadPointers(), 2, out.getArrayOfWritePointers(), 2, blockSize);
+                auto result = pe->stopRecording();
+                pe->setPunch (0.0, 0.0);
+                check (result.valid && std::abs (result.startSteps - 8.0) < 0.5 && std::abs (result.lengthSteps - 8.0) < 0.6,
+                       "Pinchar: solo se graba dentro de la zona marcada");
+                recFile.deleteFile();
+            }
+
             // Modo directo: un patrón lanzado suena; al pararlo, se calla en el siguiente compás
             {
                 Project p;

@@ -201,7 +201,7 @@ namespace
             {
                 auto r = padBounds (i).toFloat();
                 auto ch = channelFor (i);
-                const auto colour = ch.isValid() ? Colours::forChannelType (ch[ids::type].toString()) : Colours::outline;
+                const auto colour = ch.isValid() ? channelColour (ch) : Colours::outline;
                 const float glow = ch.isValid() ? juce::jmin (1.0f, ctx.engine.getChannelActivity (ch[ids::uid]) * 2.0f) : 0.0f;
                 g.setColour (colour.withAlpha (0.25f + 0.6f * glow));
                 g.fillRoundedRectangle (r, 8.0f);
@@ -269,11 +269,13 @@ StepGraph::StepGraph (AppContext& c, ChannelRack& r, StepGrid& g) : ctx (c), rac
     addAndMakeVisible (modeBox);
     modeBox.addItem (txt ("Fuerza (velocity)"), 1);
     modeBox.addItem (txt ("Tono (semitonos)"), 2);
+    modeBox.addItem (txt ("Mover (antes / después)"), 3);
     modeBox.setSelectedId (1, juce::dontSendNotification);
     modeBox.onChange = [this] { repaint(); };
     makeNonFocusing (modeBox);
     setTooltip (txt ("Arrastra sobre las barras para cambiar cada paso del canal elegido. En Fuerza, más alto = más fuerte "
-                     "(abajo del todo = no suena). En Tono, el centro es la nota normal; arriba más agudo y abajo más grave."));
+                     "(abajo del todo = no suena). En Tono, el centro es la nota normal; arriba más agudo y abajo más grave. "
+                     "En Mover, arriba el golpe va un poco más tarde y abajo un poco antes (da \"groove\")."));
 }
 
 void StepGraph::resized()
@@ -293,15 +295,16 @@ void StepGraph::paint (juce::Graphics& g)
                 juce::Justification::centredLeft);
 
     auto area = getLocalBounds().toFloat().withTrimmedLeft ((float) labelWidth).reduced (0.0f, 8.0f);
-    const bool pitch = pitchMode();
+    const bool pitch = pitchMode() || shiftMode();
+    const int range = shiftMode() ? 50 : 24;
     if (pitch)
     {
         g.setColour (Colours::outline);
         g.drawHorizontalLine ((int) area.getCentreY(), area.getX(), area.getRight());
     }
-    const auto colour = Colours::forChannelType (channel[ids::type].toString());
+    const auto colour = channelColour (channel);
     auto pattern = rack.getPattern();
-    const auto which = pitch ? ids::stepPitch : ids::stepVel;
+    const auto which = this->which();
     for (int s = rack.getPageStart(); s < rack.getPageStart() + rack.getVisibleSteps(); ++s)
     {
         auto cell = grid.getCellBounds (0, s);
@@ -311,12 +314,12 @@ void StepGraph::paint (juce::Graphics& g)
         g.setColour (on ? colour.withAlpha (0.9f) : Colours::textDim.withAlpha (0.25f));
         if (pitch)
         {
-            const float y = area.getCentreY() - (float) v / 24.0f * area.getHeight() * 0.5f;
+            const float y = area.getCentreY() - (float) v / (float) range * area.getHeight() * 0.5f;
             g.fillRect (juce::Rectangle<float> (x + 2.0f, juce::jmin (y, area.getCentreY()), w - 4.0f, juce::jmax (2.0f, std::abs (y - area.getCentreY()))));
             if (on && v != 0 && w > 18.0f)
             {
                 g.setFont (Fonts::regular (9.0f));
-                g.drawText ((v > 0 ? "+" : "") + juce::String (v), juce::Rectangle<float> (x, area.getY(), w, 10.0f), juce::Justification::centred);
+                g.drawText ((v > 0 ? "+" : "") + juce::String (v) + (shiftMode() ? "%" : ""), juce::Rectangle<float> (x, area.getY(), w, 10.0f), juce::Justification::centred);
             }
         }
         else
@@ -347,11 +350,11 @@ void StepGraph::setAt (juce::Point<float> p)
         {
             const int uid = ctx.project.getSelectedChannel();
             int value;
-            if (pitchMode())
-                value = juce::roundToInt ((area.getCentreY() - p.y) / (area.getHeight() * 0.5f) * 24.0f);
+            if (pitchMode() || shiftMode())
+                value = juce::roundToInt ((area.getCentreY() - p.y) / (area.getHeight() * 0.5f) * (shiftMode() ? 50.0f : 24.0f));
             else
                 value = juce::roundToInt ((area.getBottom() - p.y) / area.getHeight() * 100.0f);
-            ctx.project.setStepValue (rack.getPattern(), uid, s, pitchMode() ? ids::stepPitch : ids::stepVel, value);
+            ctx.project.setStepValue (rack.getPattern(), uid, s, which(), value);
             repaint();
             return;
         }
@@ -432,7 +435,7 @@ void StepGrid::paint (juce::Graphics& g)
         auto channel = ctx.project.findChannel (uid);
         const bool muted = channel[ids::muted];
         const bool isAudio = channel[ids::type].toString() == "audio";
-        const auto colour = Colours::forChannelType (channel[ids::type].toString());
+        const auto colour = channelColour (channel);
         const bool orange = colour == Colours::accent;
 
         juce::String data;
@@ -631,6 +634,20 @@ ChannelRack::ChannelRack (AppContext& c)
     addButton.onClick = [this] { showAddMenu(); };
     makeNonFocusing (addButton);
 
+    addAndMakeVisible (filterBox);
+    filterBox.setTooltip (txt ("Muestra solo unos canales (la batería, los sintes, un grupo tuyo...). Los demás siguen sonando."));
+    filterBox.onChange = [this]
+    {
+        static const char* types[] = { "", "type:sampler", "type:synth", "type:808", "type:plugin", "type:audio" };
+        const int id = filterBox.getSelectedId();
+        if (id >= 1 && id <= 6)
+            filter = types[id - 1];
+        else if (id >= 100)
+            filter = "group:" + filterBox.getItemText (filterBox.indexOfItemId (id)).fromFirstOccurrenceOf (": ", false, false);
+        rebuildRows();
+    };
+    makeNonFocusing (filterBox);
+
     addAndMakeVisible (exampleButton);
     exampleButton.setButtonText (txt ("Beat de ejemplo"));
     exampleButton.setTooltip (txt ("Rellena el patrón actual con un beat de ejemplo o con la base de un género (trap, house, reggaetón...). Luego cámbialo a tu gusto."));
@@ -786,13 +803,54 @@ int ChannelRack::getPatternLength()
     return Project::getPatternLength (getPattern());
 }
 
+juce::String ChannelRack::computeStructureKey()
+{
+    juce::String key (filter + "|");
+    for (auto ch : ctx.project.channels())
+        key << (int) ch[ids::uid] << ch[ids::type].toString() << ch[ids::colour].toString() << ch[ids::chGroup].toString() << ",";
+    return key;
+}
+
+bool ChannelRack::passesFilter (const juce::ValueTree& ch) const
+{
+    if (filter.isEmpty())
+        return true;
+    if (filter.startsWith ("group:"))
+        return ch[ids::chGroup].toString() == filter.fromFirstOccurrenceOf ("group:", false, false);
+    const auto type = ch[ids::type].toString();
+    const auto want = filter.fromFirstOccurrenceOf ("type:", false, false);
+    return want == "sampler" ? (type == "sampler") : type == want;
+}
+
+void ChannelRack::refreshFilterBox()
+{
+    filterBox.clear (juce::dontSendNotification);
+    filterBox.addItem (txt ("Ver: todos los canales"), 1);
+    filterBox.addItem (txt ("Ver: batería y samples"), 2);
+    filterBox.addItem (txt ("Ver: sintes"), 3);
+    filterBox.addItem ("Ver: 808", 4);
+    filterBox.addItem (txt ("Ver: plugins"), 5);
+    filterBox.addItem (txt ("Ver: grabaciones"), 6);
+    juce::StringArray groups;
+    for (auto ch : ctx.project.channels())
+        if (ch[ids::chGroup].toString().isNotEmpty())
+            groups.addIfNotAlreadyThere (ch[ids::chGroup].toString());
+    for (int i = 0; i < groups.size(); ++i)
+        filterBox.addItem (txt ("Ver grupo: ") + groups[i], 100 + i);
+    static const char* types[] = { "", "type:sampler", "type:synth", "type:808", "type:plugin", "type:audio" };
+    int id = 1;
+    for (int i = 0; i < 6; ++i)
+        if (filter == types[i]) id = i + 1;
+    for (int i = 0; i < groups.size(); ++i)
+        if (filter == "group:" + groups[i]) id = 100 + i;
+    if (filter.startsWith ("group:") && id == 1)
+        filter.clear();   // ese grupo ya no existe
+    filterBox.setSelectedId (id, juce::dontSendNotification);
+}
+
 void ChannelRack::changeListenerCallback (juce::ChangeBroadcaster*)
 {
-    juce::String key;
-    for (auto ch : ctx.project.channels())
-        key << (int) ch[ids::uid] << ch[ids::type].toString() << ",";
-
-    if (key != structureKey || ctx.project.getGeneration() != lastGeneration)
+    if (computeStructureKey() != structureKey || ctx.project.getGeneration() != lastGeneration)
         rebuildRows();
     if (stepGraph != nullptr && stepGraph->isVisible())
         stepGraph->repaint();
@@ -848,14 +906,15 @@ void ChannelRack::refreshHeader()
 
 void ChannelRack::rebuildRows()
 {
-    structureKey.clear();
+    refreshFilterBox();
+    structureKey = computeStructureKey();
     lastGeneration = ctx.project.getGeneration();
     rows.clear();
 
     for (auto ch : ctx.project.channels())
     {
-        structureKey << (int) ch[ids::uid] << ch[ids::type].toString() << ",";
-
+        if (! passesFilter (ch))
+            continue;
         auto* row = rows.add (new Row());
         row->uid = ch[ids::uid];
         const int uid = row->uid;
@@ -871,7 +930,7 @@ void ChannelRack::rebuildRows()
 
         content.addAndMakeVisible (row->name);
         row->name.setButtonText (ch[ids::name].toString());
-        row->name.colour = Colours::forChannelType (ch[ids::type].toString());
+        row->name.colour = channelColour (ch);
         row->name.typeName = Colours::channelTypeName (ch[ids::type].toString());
         if (ch[ids::type].toString() == "sampler" && ch[ids::sample].toString().startsWith ("builtin:"))
             row->name.typeName = txt ("Batería");
@@ -993,6 +1052,9 @@ void ChannelRack::resized()
         swingBox.setBounds (swingFits ? h.removeFromLeft (120) : juce::Rectangle<int>());
         swingBox.setVisible (swingFits);
         clearButton.setBounds (h.removeFromRight (80)); h.removeFromRight (6);
+        const bool filterFits = h.getWidth() > 130 + 6 + 130 + 6 + 100 + 40;
+        filterBox.setVisible (filterFits);
+        if (filterFits) { filterBox.setBounds (h.removeFromRight (130)); h.removeFromRight (6); }
         exampleButton.setBounds (h.removeFromRight (130)); h.removeFromRight (6);
         addButton.setBounds (h.removeFromRight (100));
         if (compact)
@@ -1300,6 +1362,26 @@ void ChannelRack::showChannelMenu (int uid)
             continue;
         layerMenu.addItem (500 + item, other[ids::name].toString(), true, layers.contains (juce::String (otherUid)));
     }
+    {
+        juce::PopupMenu colours, groupMenu;
+        static const juce::uint32 palette[] = { 0xffff8a1f, 0xffffd54a, 0xff69f0ae, 0xff2ee6c5, 0xff4fc3f7, 0xffb47cff, 0xffff6fa8, 0xffff4f5e };
+        static const char* paletteNames[] = { "Naranja", "Amarillo", "Verde", "Turquesa", "Azul", "Morado", "Rosa", "Rojo" };
+        colours.addItem (700, txt ("Color normal (el de su tipo)"), true, ! ch.hasProperty (ids::colour));
+        for (int i = 0; i < 8; ++i)
+            colours.addColouredItem (710 + i, txt (paletteNames[i]), juce::Colour (palette[i]), true,
+                                     ch.hasProperty (ids::colour) && (juce::uint32) (juce::int64) ch[ids::colour] == palette[i]);
+        juce::StringArray groups;
+        for (auto c : ctx.project.channels())
+            if (c[ids::chGroup].toString().isNotEmpty())
+                groups.addIfNotAlreadyThere (c[ids::chGroup].toString());
+        groupMenu.addItem (800, txt ("Nuevo grupo..."));
+        groupMenu.addItem (801, txt ("Sin grupo"), ch[ids::chGroup].toString().isNotEmpty());
+        for (int i = 0; i < groups.size(); ++i)
+            groupMenu.addItem (810 + i, groups[i], true, ch[ids::chGroup].toString() == groups[i]);
+        menu.addSeparator();
+        menu.addSubMenu (txt ("Color del canal"), colours);
+        menu.addSubMenu (txt ("Grupo (para el filtro \"Ver\")"), groupMenu);
+    }
     if (type != ChannelType::audio)
     {
         menu.addSeparator();
@@ -1311,6 +1393,37 @@ void ChannelRack::showChannelMenu (int uid)
 
     menu.showMenuAsync (juce::PopupMenu::Options(), [this, uid, ch] (int result) mutable
     {
+        if (result >= 700 && result < 720)
+        {
+            static const juce::uint32 palette[] = { 0xffff8a1f, 0xffffd54a, 0xff69f0ae, 0xff2ee6c5, 0xff4fc3f7, 0xffb47cff, 0xffff6fa8, 0xffff4f5e };
+            ctx.project.beginTransaction();
+            if (result == 700) ch.removeProperty (ids::colour, ctx.project.um());
+            else               ch.setProperty (ids::colour, (juce::int64) palette[result - 710], ctx.project.um());
+            return;
+        }
+        if (result >= 800 && result < 900)
+        {
+            juce::StringArray groups;
+            for (auto c : ctx.project.channels())
+                if (c[ids::chGroup].toString().isNotEmpty())
+                    groups.addIfNotAlreadyThere (c[ids::chGroup].toString());
+            if (result == 800)
+            {
+                askForText (txt ("Grupo"), txt ("Nombre del grupo (por ejemplo: Batería, Melodías):"), txt ("Batería"), [this, ch] (const juce::String& g) mutable
+                {
+                    if (g.trim().isEmpty()) return;
+                    ctx.project.beginTransaction();
+                    ch.setProperty (ids::chGroup, g.trim().substring (0, 24), ctx.project.um());
+                });
+            }
+            else
+            {
+                ctx.project.beginTransaction();
+                if (result == 801)                                 ch.removeProperty (ids::chGroup, ctx.project.um());
+                else if (result - 810 < groups.size())             ch.setProperty (ids::chGroup, groups[result - 810], ctx.project.um());
+            }
+            return;
+        }
         if (result > 500)
         {
             auto other = ctx.project.channels().getChild (result - 501);

@@ -1,6 +1,7 @@
 #include "Playlist.h"
 #include "HelpTexts.h"
 #include "AudioEditor.h"
+#include "PitchEditor.h"
 #include "audio/Snapshot.h"
 
 namespace studoo
@@ -16,7 +17,8 @@ PlaylistGrid::PlaylistGrid (AppContext& c, Playlist& p) : ctx (c), playlist (p)
                      "Clic en la regla: mover el cursor; clic derecho en la regla: marcadores. Clic en el nombre de una pista: "
                      "renombrarla o agruparla. Ctrl + clic o Ctrl + arrastrar: seleccionar varios bloques (luego muévelos, "
                      "Supr los borra, Ctrl+C / Ctrl+V copian y pegan en el cursor, Ctrl+B los duplica).\n"
-                     "Grabaciones: arrastra el borde izquierdo para quitar el principio. Clic derecho (o mantener pulsado): "
+                     "Grabaciones: arrastra el borde izquierdo para quitar el principio; Mayús + borde derecho: estirar "
+                     "(sin cambiar el tono); los cuadraditos de arriba: fundidos. Clic derecho (o mantener pulsado): "
                      "cortar, duplicar, volumen y fundidos."));
     makeNonFocusing (*this);
 }
@@ -458,7 +460,9 @@ void PlaylistGrid::paint (juce::Graphics& g)
             const double fadeIn = clip.getProperty (ids::fadeIn, 0.0), fadeOut = clip.getProperty (ids::fadeOut, 0.0);
             const float gain = juce::jlimit (0.0f, 2.0f, (float) clip.getProperty (ids::clipGain, 1.0f));
             const bool stretched = (bool) clip.getProperty (ids::stretch, false);
-            const double timeRatio = stretched ? juce::jlimit (0.25, 4.0, bpm / juce::jlimit (40.0, 250.0, (double) clip.getProperty (ids::recordBpm, bpm))) : 1.0;
+            const double handStretch = juce::jlimit (0.25, 4.0, (double) clip.getProperty (ids::stretchRatio, 1.0));
+            const double timeRatio = (stretched ? juce::jlimit (0.25, 4.0, bpm / juce::jlimit (40.0, 250.0, (double) clip.getProperty (ids::recordBpm, bpm))) : 1.0)
+                                     / handStretch;
             const int semis = juce::jlimit (-12, 12, (int) clip.getProperty (ids::clipPitch, 0));
             juce::Path wave;
             const float cy = body.getCentreY(), amp = body.getHeight() * 0.5f;
@@ -477,8 +481,18 @@ void PlaylistGrid::paint (juce::Graphics& g)
             }
             g.setColour (colour.brighter (0.4f).withAlpha (0.85f));
             g.fillPath (wave);
+            // Fundidos: una línea y un cuadradito en cada esquina de arriba (arrástralos)
+            {
+                const float fx = stepsToX (start + fadeIn), ox = stepsToX (start + length - fadeOut);
+                g.setColour (juce::Colours::white.withAlpha (0.8f));
+                if (fadeIn > 0.0)  g.drawLine (body.getX(), body.getBottom(), fx, body.getY(), 1.2f);
+                if (fadeOut > 0.0) g.drawLine (ox, body.getY(), body.getRight(), body.getBottom(), 1.2f);
+                g.fillRect (juce::Rectangle<float> (juce::jmax (body.getX(), fx - 3.0f), body.getY() - 1.0f, 6.0f, 6.0f));
+                g.fillRect (juce::Rectangle<float> (juce::jmin (body.getRight() - 6.0f, ox - 3.0f), body.getY() - 1.0f, 6.0f, 6.0f));
+            }
             juce::StringArray tags;
             if (stretched)  tags.add (txt ("al tempo"));
+            if (! juce::approximatelyEqual (handStretch, 1.0)) tags.add ("x" + juce::String (handStretch, 2));
             if (semis != 0) tags.add ((semis > 0 ? "+" : "") + juce::String (semis) + " st");
             if (! juce::approximatelyEqual (gain, 1.0f)) tags.add (juce::String ((int) std::round (gain * 100.0f)) + "%");
             if (! tags.isEmpty())
@@ -730,6 +744,7 @@ void PlaylistGrid::showAudioClipMenu (juce::ValueTree clip, double atSteps)
     edit.addItem (805, txt ("Más flojo (-3 dB)"));
     edit.addSeparator();
     edit.addItem (806, txt ("Abrir el editor de audio (elegir un trozo y editarlo)..."));
+    edit.addItem (807, txt ("Editar el tono nota a nota (afinar la voz)..."));
     menu.addSubMenu (txt ("Editar el audio (crea una copia)"), edit);
     const bool muted = clip.getProperty (ids::clipMuted, false);
     menu.addItem (900, muted ? txt ("Volver a activar este trozo") : txt ("Silenciar este trozo"));
@@ -793,6 +808,19 @@ void PlaylistGrid::showAudioClipMenu (juce::ValueTree clip, double atSteps)
             juce::DialogWindow::LaunchOptions options;
             options.content.setOwned (new AudioEditorPanel (safe->ctx, channel));
             options.dialogTitle = txt ("Editor de audio");
+            options.dialogBackgroundColour = Colours::panel;
+            options.componentToCentreAround = safe->getTopLevelComponent();
+            options.escapeKeyTriggersCloseButton = true;
+            options.useNativeTitleBar = false;
+            options.resizable = false;
+            options.launchAsync();
+        }
+        else if (result == 807)
+        {
+            auto channel = project.findChannel (clip[ids::ref]);
+            juce::DialogWindow::LaunchOptions options;
+            options.content.setOwned (new PitchEditorPanel (safe->ctx, channel));
+            options.dialogTitle = txt ("Editar el tono");
             options.dialogBackgroundColour = Colours::panel;
             options.componentToCentreAround = safe->getTopLevelComponent();
             options.escapeKeyTriggersCloseButton = true;
@@ -1459,6 +1487,26 @@ void PlaylistGrid::mouseDown (const juce::MouseEvent& e)
     dragClip = clip;
     const bool audio = clip[ids::kind].toString() == "audio";
     const auto bounds = clipBounds (clip);
+    if (audio && bounds.getHeight() > 20.0f && e.position.y < bounds.getY() + 26.0f && e.position.y > bounds.getY() + 15.0f)
+    {
+        // Cuadraditos de los fundidos (arriba, en las esquinas de la onda)
+        const double start = clip[ids::start], length = clip[ids::length];
+        const float fx = stepsToX (start + (double) clip.getProperty (ids::fadeIn, 0.0));
+        const float ox = stepsToX (start + length - (double) clip.getProperty (ids::fadeOut, 0.0));
+        if (std::abs (e.position.x - juce::jmax (bounds.getX() + 3.0f, fx)) < 8.0f)  { dragMode = DragMode::fadeIn; return; }
+        if (std::abs (e.position.x - juce::jmin (bounds.getRight() - 3.0f, ox)) < 8.0f) { dragMode = DragMode::fadeOut; return; }
+    }
+    if (audio && edge && e.mods.isShiftDown())
+    {
+        // Mayús + borde derecho: estirar el audio (más largo = más lento, sin cambiar el tono)
+        dragMode = DragMode::stretch;
+        dragStartSteps = steps;
+        clipStart = clip[ids::start];
+        clipLength = clip[ids::length];
+        clipOffset = clip[ids::offset];
+        clipStretch = clip.getProperty (ids::stretchRatio, 1.0);
+        return;
+    }
     const bool leftEdge = audio && ! edge && e.position.x < bounds.getX() + juce::jmin (8.0f, bounds.getWidth() * 0.3f);
     dragMode = leftEdge ? DragMode::trimStart : edge ? DragMode::resize : DragMode::move;
     clipOffset = clip[ids::offset];
@@ -1521,6 +1569,26 @@ void PlaylistGrid::mouseDrag (const juce::MouseEvent& e)
             m.clip.setProperty (ids::start, m.start + d, ctx.project.um());
             m.clip.setProperty (ids::track, m.track + dt, ctx.project.um());
         }
+        return;
+    }
+
+    if ((dragMode == DragMode::fadeIn || dragMode == DragMode::fadeOut) && dragClip.isValid())
+    {
+        const double start = dragClip[ids::start], length = dragClip[ids::length];
+        const double v = dragMode == DragMode::fadeIn ? steps - start : start + length - steps;
+        const double fade = juce::jlimit (0.0, length * 0.5, std::round (v * 4.0) / 4.0);
+        dragClip.setProperty (dragMode == DragMode::fadeIn ? ids::fadeIn : ids::fadeOut, fade, ctx.project.um());
+        return;
+    }
+    if (dragMode == DragMode::stretch && dragClip.isValid())
+    {
+        const double sn = playlist.getSnap();
+        const double newLength = juce::jmax (sn, std::round ((clipLength + steps - dragStartSteps) / sn) * sn);
+        const double factor = juce::jlimit (0.25, 4.0, clipStretch * newLength / clipLength);
+        const double realLength = clipLength * factor / clipStretch;
+        dragClip.setProperty (ids::stretchRatio, factor, ctx.project.um());
+        dragClip.setProperty (ids::length, realLength, ctx.project.um());
+        dragClip.setProperty (ids::offset, clipOffset * factor / clipStretch, ctx.project.um());
         return;
     }
 
@@ -1651,6 +1719,12 @@ Playlist::Playlist (AppContext& c)
     };
     makeNonFocusing (liveButton);
 
+    addAndMakeVisible (versionButton);
+    versionButton.setTooltip (txt ("Versiones de la canción: guarda varias formas de montarla (la normal, un remix, una "
+                                   "versión corta...) en el mismo proyecto y cambia de una a otra."));
+    versionButton.onClick = [this] { showVersionMenu(); };
+    makeNonFocusing (versionButton);
+
     addAndMakeVisible (snapBox);
     snapBox.addItem (txt ("Ajuste: compás"), 1);
     snapBox.addItem (txt ("Ajuste: tiempo"), 2);
@@ -1750,6 +1824,7 @@ void Playlist::refresh()
     infoLabel.setColour (juce::Label::textColourId, song ? Colours::green : Colours::accent);
 
     loopButton.setToggleState ((bool) ctx.project.getState().getProperty (ids::loopOn, false), juce::dontSendNotification);
+    versionButton.setButtonText (juce::String::fromUTF8 ("Versión: ") + ctx.project.getArrangementName());
     layoutGrid();
     grid.repaint();
 }
@@ -1783,11 +1858,66 @@ void Playlist::resized()
     snapBox.setBounds (h.removeFromLeft (150)); h.removeFromLeft (8);
     loopButton.setBounds (h.removeFromLeft (80)); h.removeFromLeft (8);
     liveButton.setBounds (h.removeFromLeft (80)); h.removeFromLeft (8);
+    versionButton.setBounds (h.removeFromLeft (150)); h.removeFromLeft (8);
     zoomSlider.setBounds (h.removeFromRight (120));
     h.removeFromRight (8);
     infoLabel.setBounds (h);
 
     viewport.setBounds (area.reduced (6));
     layoutGrid();
+}
+
+void Playlist::showVersionMenu()
+{
+    auto& project = ctx.project;
+    const auto names = project.getArrangementNames();
+    juce::PopupMenu menu, del;
+    menu.addSectionHeader (txt ("Versiones de la canción"));
+    for (int i = 0; i < names.size(); ++i)
+        menu.addItem (100 + i, names[i], true, i == 0);
+    menu.addSeparator();
+    menu.addItem (1, txt ("Nueva versión copiando esta..."));
+    menu.addItem (2, txt ("Nueva versión vacía..."));
+    menu.addItem (3, txt ("Renombrar esta versión..."));
+    for (int i = 1; i < names.size(); ++i)
+        del.addItem (200 + i, names[i]);
+    menu.addSubMenu (txt ("Borrar una versión"), del, names.size() > 1);
+    juce::Component::SafePointer<Playlist> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&versionButton), [safe, names] (int r)
+    {
+        if (safe == nullptr || r <= 0)
+            return;
+        auto& pr = safe->ctx.project;
+        if (r >= 100 && r < 200 && r - 100 < names.size())
+        {
+            pr.beginTransaction();
+            pr.switchArrangement (names[r - 100]);
+        }
+        else if (r >= 200 && r - 200 < names.size())
+        {
+            pr.beginTransaction();
+            pr.deleteArrangement (names[r - 200]);
+        }
+        else if (r == 1 || r == 2)
+        {
+            askForText (txt ("Nueva versión"), txt ("Nombre de la versión (por ejemplo: Remix, Versión corta):"), txt ("Remix"),
+                        [safe, r] (const juce::String& name)
+            {
+                if (safe == nullptr) return;
+                safe->ctx.project.beginTransaction();
+                safe->ctx.project.addArrangement (name, r == 1);
+            });
+        }
+        else if (r == 3)
+        {
+            askForText (txt ("Renombrar versión"), txt ("Nuevo nombre:"), pr.getArrangementName(), [safe] (const juce::String& name)
+            {
+                if (safe == nullptr) return;
+                safe->ctx.project.beginTransaction();
+                safe->ctx.project.renameArrangement (name);
+            });
+        }
+        safe->refresh();
+    });
 }
 }

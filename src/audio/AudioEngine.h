@@ -121,11 +121,16 @@ namespace studoo
         struct RecordingResult { juce::File file; double startSteps = 0.0, lengthSteps = 0.0; bool valid = false; };
         RecordingResult stopRecording();
         bool isRecording() const { return recording.load(); }
+        // Las pruebas automáticas no tienen tarjeta de sonido: así le dicen al motor cuántas entradas hay
+        void setInputChannels (int n) { numInputChannels = n; }
         // Escucharte con efectos: lo que entra por el micrófono suena por esta pista del mezclador (0 = apagado)
         void setMonitorTrack (int track)    { monitorTrack.store (juce::jlimit (0, numMixerTracks - 1, track)); }
         int getMonitorTrack() const         { return monitorTrack.load(); }
         // Cuenta atrás: suenan 'beats' clics antes de que empiece a sonar (y a grabar)
         void startCountIn (int beats)       { countInBeats.store (juce::jlimit (0, 16, beats)); }
+        // Pinchar y despinchar: al grabar, solo se graba entre 'from' y 'to' (en pasos). to <= from = apagado
+        void setPunch (double from, double to) { punchFrom.store (from); punchTo.store (to); }
+        bool isPunching() const             { return punchTo.load() > punchFrom.load(); }
         bool isCountingIn() const           { return countInLeft > 0 || countInBeats.load() > 0; }
         int getNumInputChannels() const { return numInputChannels; }
 
@@ -174,6 +179,7 @@ namespace studoo
         std::atomic<bool> exportingSong { false };
         std::atomic<bool> liveMode { false };
         std::atomic<int> monitorTrack { 0 }, countInBeats { 0 };
+        std::atomic<double> punchFrom { 0.0 }, punchTo { 0.0 };
         juce::int64 countInLeft = 0, countInBeatLength = 1;   // solo el hilo de audio
         juce::int64 countInFirst = 0;
         struct LiveSlot { int uid = 0; double start = 0.0; bool starting = false, stopping = false; };

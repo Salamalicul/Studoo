@@ -12,6 +12,7 @@
 #include "ui/AudioEditor.h"
 #include "ui/Visualizer.h"
 #include "ui/DrumSynth.h"
+#include "ui/PitchEditor.h"
 #include "model/Templates.h"
 #include "model/MidiIO.h"
 #include "ui/EarGames.h"
@@ -226,6 +227,38 @@ int main()
                     std::cout << "    Sonido con problemas: " << snd << "\n";
             }
             check (ok == DrumSynthPanel::soundNames().size(), u ("Sinte de batería: todos los sonidos se crean y las ruedas los cambian"));
+        }
+
+        // Editor de tono nota a nota: encuentra las notas y las afina
+        {
+            const double sr = 44100.0;
+            juce::AudioBuffer<float> voice (1, 88200);
+            voice.clear();
+            double ph = 0.0;
+            for (int i = 0; i < 88200; ++i)
+            {
+                const double hz = i < 44100 ? 450.0 : 300.0;   // dos notas: La un poco alto y un Re un poco bajo
+                ph += juce::MathConstants<double>::twoPi * hz / sr;
+                const float env = (i % 44100 < 2000 || i % 44100 > 40000) ? 0.0f : 0.4f;
+                voice.setSample (0, i, env * (float) (std::sin (ph) + 0.3 * std::sin (2.0 * ph)));
+            }
+            auto a = pitchedit::analyse (voice, sr);
+            const bool found = a.notes.size() == 2 && std::abs (a.notes[0].midi - 69.39f) < 0.2f && std::abs (a.notes[1].midi - 62.37f) < 0.2f;
+            if (! found)
+                for (auto& n : a.notes) std::cout << "    nota " << n.midi << " " << n.start << "-" << n.end << "\n";
+            check (found, u ("Editor de tono: encuentra cada nota y cuánto está desafinada"));
+            for (auto& n : a.notes) n.target = std::round (n.midi);
+            auto tuned = pitchedit::render (voice, sr, a.notes);
+            auto b = pitchedit::analyse (tuned, sr);
+            const bool ok = b.notes.size() == 2 && std::abs (b.notes[0].midi - 69.0f) < 0.12f && std::abs (b.notes[1].midi - 62.0f) < 0.12f;
+            if (! ok)
+                for (auto& n : b.notes) std::cout << "    afinada " << n.midi << "\n";
+            check (ok && tuned.getMagnitude (0, 0, tuned.getNumSamples()) < 1.0f, u ("Editor de tono: \"Afinar todo\" lleva cada nota a su sitio"));
+            // Lo que no se toca queda igual
+            auto same = pitchedit::render (voice, sr, pitchedit::analyse (voice, sr).notes);
+            float diff = 0.0f;
+            for (int i = 0; i < same.getNumSamples(); ++i) diff = juce::jmax (diff, std::abs (same.getSample (0, i) - voice.getSample (0, i)));
+            check (diff < 1.0e-6f, u ("Editor de tono: sin cambios, la grabación queda exactamente igual"));
         }
 
         // Plantillas: todas se cargan, ponen marcadores y (las que tienen base) llenan la playlist

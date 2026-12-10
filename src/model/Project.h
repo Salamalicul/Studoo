@@ -157,6 +157,10 @@ namespace studoo
         int getStepValue (const juce::ValueTree& pattern, int channelUid, int step, const juce::Identifier& which);
         void setStepValue (juce::ValueTree pattern, int channelUid, int step, const juce::Identifier& which, int value);
         static int stepValueDefault (const juce::Identifier& which) { return which == ids::stepVel ? 85 : 0; }
+        static int clampStepValue (const juce::Identifier& which, int v)
+        {
+            return which == ids::stepVel ? juce::jlimit (0, 100, v) : which == ids::stepShift ? juce::jlimit (-50, 50, v) : juce::jlimit (-24, 24, v);
+        }
         static int parseStepValue (const juce::String& list, int step, const juce::Identifier& which);
         void clearPattern (juce::ValueTree pattern);
         void loadExampleBeat (juce::ValueTree pattern);
@@ -169,6 +173,14 @@ namespace studoo
         juce::ValueTree addClip (const juce::String& kind, int ref, int track,
                                  double start, double length, double offset = 0.0);
         double getSongLengthSteps();
+
+        // --- Versiones de la canción (arreglos): varias playlists en el mismo proyecto ---
+        juce::String getArrangementName();
+        juce::StringArray getArrangementNames();          // la actual primero
+        void switchArrangement (const juce::String& name);
+        void addArrangement (const juce::String& name, bool copyCurrent);
+        void renameArrangement (const juce::String& newName);
+        void deleteArrangement (const juce::String& name);  // no se puede borrar la actual
 
         // --- Mezclador -----------------------------------------------------------
         juce::ValueTree getMixerTrack (int index);

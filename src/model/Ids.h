@@ -192,7 +192,21 @@ namespace studoo::ids
     STUDOO_ID (smpCutoff)         // sampler: filtro (Hz)
     STUDOO_ID (smpReso)           // sampler: resonancia 0..1
     STUDOO_ID (smpLoop)           // sampler: repetir el sample mientras mantienes la nota
-    STUDOO_ID (unison)            // sinte supersaw: número de voces (1..7)       // modo directo: los clips empiezan en el siguiente compás
+    STUDOO_ID (unison)            // sinte supersaw: número de voces (1..7)
+
+    // Studoo 2.4
+    STUDOO_ID (bitcrush)          // pista: bitcrusher 0..1
+    STUDOO_ID (deEss)             // pista: de-esser 0..1
+    STUDOO_ID (tape)              // pista: saturación de cinta 0..1
+    STUDOO_ID (envFilter)         // pista: filtro con envolvente (auto-wah) 0..1
+    STUDOO_ID (roomType)          // pista: reverb de sala real (0 apagada, 1 estudio, 2 sala, 3 pasillo, 4 iglesia)
+    STUDOO_ID (roomMix)           // pista: mezcla de la reverb de sala 0..1
+    STUDOO_ID (stepShift)         // pasos: mover cada paso un poco antes o después (-50..50 % de un paso)
+    STUDOO_ID (ARRANGEMENTS)      // otras versiones de la canción (arreglos)
+    STUDOO_ID (ARRANGEMENT)
+    STUDOO_ID (arrangement)       // playlist: nombre de la versión actual
+    STUDOO_ID (chGroup)           // canal: grupo para el filtro del secuenciador
+    STUDOO_ID (stretchRatio)      // clip de audio: estirado a mano (2 = dura el doble, sin cambiar el tono)       // modo directo: los clips empiezan en el siguiente compás
 
 #undef STUDOO_ID
 }

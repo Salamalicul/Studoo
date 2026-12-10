@@ -161,6 +161,7 @@ void AudioEngine::updateFromProject (const juce::ValueTree& state, SampleCache& 
                 mixer[(size_t) t].ensureDelay();
             if (newSnap->mixer[(size_t) t].rhythmMode > 0)
                 mixer[(size_t) t].ensureRhythm();
+            mixer[(size_t) t].setRoom (newSnap->mixer[(size_t) t].roomType);
         }
 
         std::vector<std::unique_ptr<ChannelRuntime>> newRuntimes;
@@ -1063,7 +1064,7 @@ void AudioEngine::renderChunk (const float* const* inputs, int numInputs, float*
         loopEnd = juce::jmax (1.0, loopEnd);
         // Zona en bucle (modo canción): al llegar al final vuelve a su principio
         double loopBegin = 0.0;
-        if (song && ! exportingSong.load() && snap->loopEnd > snap->loopStart)
+        if (song && ! exportingSong.load() && snap->loopEnd > snap->loopStart && ! (recording.load() && isPunching()))
         {
             loopBegin = snap->loopStart;
             loopEnd = snap->loopEnd;
@@ -1413,7 +1414,8 @@ void AudioEngine::renderChunk (const float* const* inputs, int numInputs, float*
             t.reset();   // sin reservar memoria (estamos en el hilo de audio)
 
     // --- Grabación ------------------------------------------------------------------------------------
-    if (recording.load() && recordWriter != nullptr && isPlaying && song
+    const bool punchOk = ! isPunching() || (chunkStartPos >= punchFrom.load() && chunkStartPos < punchTo.load());
+    if (recording.load() && recordWriter != nullptr && isPlaying && song && punchOk
         && inputs != nullptr && numInputs > 0 && inputs[0] != nullptr)
     {
         if (recordStartSteps < 0.0)

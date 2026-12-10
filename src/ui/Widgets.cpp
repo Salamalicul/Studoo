@@ -1,4 +1,5 @@
 #include "Widgets.h"
+#include "AppContext.h"
 
 namespace studoo
 {
@@ -325,5 +326,12 @@ juce::Array<juce::File> chosenFiles (const juce::FileChooser& fc, const juce::Fi
        #endif
     }
     return files;
+}
+
+juce::Colour channelColour (const juce::ValueTree& ch)
+{
+    if (ch.hasProperty (ids::colour))
+        return juce::Colour ((juce::uint32) (juce::int64) ch[ids::colour]).withAlpha (1.0f);
+    return Colours::forChannelType (ch[ids::type].toString());
 }
 }

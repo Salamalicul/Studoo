@@ -816,6 +816,7 @@ void MainComponent::showFileMenu()
         juce::PopupMenu rec;
         rec.addItem (52, txt ("Escucharme con efectos (pista 7 \"Voz\"; usa cascos)"), true, settings->getBoolValue ("monitorFx", false));
         rec.addItem (53, txt ("Cuenta atrás de 1 compás antes de grabar"), true, settings->getBoolValue ("countIn", true));
+        rec.addItem (56, txt ("Grabar solo en la zona del bucle (pinchar y despinchar)"), true, settings->getBoolValue ("punch", false));
         menu.addSubMenu (txt ("Grabar"), rec);
         juce::PopupMenu theme, accentMenu, baseMenu;
         const char* accents[] = { "Naranja", "Azul", "Morado", "Verde", "Rosa", "Rojo" };
@@ -846,6 +847,7 @@ void MainComponent::showFileMenu()
         juce::PopupMenu rec;
         rec.addItem (52, txt ("Escucharme con efectos (pista 7 \"Voz\"; usa cascos)"), true, settings->getBoolValue ("monitorFx", false));
         rec.addItem (53, txt ("Cuenta atrás de 1 compás antes de grabar"), true, settings->getBoolValue ("countIn", true));
+        rec.addItem (56, txt ("Grabar solo en la zona del bucle (pinchar y despinchar)"), true, settings->getBoolValue ("punch", false));
         menu.addSubMenu (txt ("Grabar"), rec);
         juce::PopupMenu theme, accentMenu, baseMenu;
         const char* accents[] = { "Naranja", "Azul", "Morado", "Verde", "Rosa", "Rojo" };
@@ -959,6 +961,13 @@ void MainComponent::showFileMenu()
             case 53:
                 settings->setValue ("countIn", ! settings->getBoolValue ("countIn", true));
                 settings->saveIfNeeded();
+                break;
+            case 56:
+                settings->setValue ("punch", ! settings->getBoolValue ("punch", false));
+                settings->saveIfNeeded();
+                setStatus (settings->getBoolValue ("punch", false)
+                           ? txt ("Pinchar: marca la zona con Bucle en la Playlist. Al grabar suena desde 1 compás antes y solo se graba dentro de la zona.")
+                           : txt ("Se graba todo lo que suene."));
                 break;
             case 54: showHistory(); break;
             case 55: exportZip(); break;
@@ -1457,6 +1466,7 @@ void MainComponent::toggleRecording()
     {
         auto result = engine.stopRecording();
         engine.stop();
+        engine.setPunch (0.0, 0.0);
         if (! result.valid)
         {
             setStatus (txt ("No se grabó nada (¿estaba sonando en modo CANCIÓN?)."));
@@ -1565,6 +1575,21 @@ void MainComponent::toggleRecording()
     {
         showMessage (txt ("No se puede grabar"), error);
         return;
+    }
+    // Pinchar: la zona del bucle marca dónde se graba; suena desde 1 compás antes
+    {
+        const auto& st = project.getState();
+        const double a = st.getProperty (ids::loopStart, 0.0), b = st.getProperty (ids::loopEnd, 0.0);
+        if (settings->getBoolValue ("punch", false) && b > a + 0.5)
+        {
+            engine.setPunch (a, b);
+            if (! engine.isPlaying())
+                engine.setPlayPosition (juce::jmax (0.0, a - project.getStepsPerBar()));
+        }
+        else
+        {
+            engine.setPunch (0.0, 0.0);
+        }
     }
     if (! engine.isPlaying())
     {
