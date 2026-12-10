@@ -261,8 +261,9 @@ void InstrumentPanel::setChannel (juce::ValueTree ch)
             controls.add (multi);
             addAndMakeVisible (multi);
 
-            auto* shaping = new juce::TextButton (txt ("Envolvente y filtro"));
-            shaping->setTooltip (txt ("Ataque, caída, sostenido y relajación del sample, un filtro para quitarle agudos "
+            auto* shaping = new juce::TextButton (txt ("Envolvente y granular"));
+            shaping->setTooltip (txt ("Ataque, caída, sostenido y relajación del sample, un filtro para quitarle agudos, "
+                                      "el modo granular (lo rompe en granitos para hacer texturas) "
                                       "y \"Bucle\" para que se repita mientras mantienes la nota (pads, cuerdas...)."));
             shaping->onClick = [this, shaping]
             {

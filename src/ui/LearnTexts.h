@@ -1635,7 +1635,7 @@ En el **Piano roll**: Herramientas → **Acordes por grados**. Eliges una progre
 ## Sonidos nuevos
 - En el Sintetizador, las ondas **Supersaw** (7 sierras a la vez: el sonido de la música electrónica) y **3 osciladores** (sierra, cuadrada y un sub grave).
 - **Sinte de batería** (+ Añadir): crea tu propio bombo, caja o hi-hat girando ruedas y añádelo como canal.
-- En el **Sampler**, el botón **Envolvente y filtro**: que el sample entre suave, se oscurezca o se repita en **bucle** mientras mantienes la nota.
+- En el **Sampler**, el botón **Envolvente y granular**: que el sample entre suave, se oscurezca o se repita en **bucle** mientras mantienes la nota.
 - 4 kits nuevos: **Drum & Bass**, **Hyperpop**, **Rock** y **Tech house**, cada uno con su base.
 
 ## Automatización

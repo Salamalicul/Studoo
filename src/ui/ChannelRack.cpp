@@ -825,7 +825,7 @@ bool ChannelRack::passesFilter (const juce::ValueTree& ch) const
 void ChannelRack::refreshFilterBox()
 {
     filterBox.clear (juce::dontSendNotification);
-    filterBox.addItem (txt ("Ver: todos los canales"), 1);
+    filterBox.addItem (txt ("Ver: todos"), 1);
     filterBox.addItem (txt ("Ver: batería y samples"), 2);
     filterBox.addItem (txt ("Ver: sintes"), 3);
     filterBox.addItem ("Ver: 808", 4);
@@ -1038,7 +1038,7 @@ void ChannelRack::resized()
     {
         auto h = headerArea.reduced (8, 7);
         helpButton.setBounds (h.removeFromLeft (26));
-        h.removeFromLeft (compact ? 8 : 230);
+        h.removeFromLeft (compact ? 8 : 192);
         patternBox.setBounds (h.removeFromLeft (150)); h.removeFromLeft (4);
         patternMenuButton.setBounds (h.removeFromLeft (84)); h.removeFromLeft (8);
         lengthBox.setBounds (h.removeFromLeft (170));
@@ -1052,10 +1052,15 @@ void ChannelRack::resized()
         swingBox.setBounds (swingFits ? h.removeFromLeft (120) : juce::Rectangle<int>());
         swingBox.setVisible (swingFits);
         clearButton.setBounds (h.removeFromRight (80)); h.removeFromRight (6);
-        const bool filterFits = h.getWidth() > 130 + 6 + 130 + 6 + 100 + 40;
+        // The "Ver" filter matters more than a long button label: on normal
+        // screens the example button gets a short name so the filter fits.
+        const int extra = compact ? 96 : 0; // the sound button
+        const bool filterFits = h.getWidth() >= 130 + 6 + 86 + 6 + 100 + extra;
         filterBox.setVisible (filterFits);
         if (filterFits) { filterBox.setBounds (h.removeFromRight (130)); h.removeFromRight (6); }
-        exampleButton.setBounds (h.removeFromRight (130)); h.removeFromRight (6);
+        const bool longLabel = ! filterFits || h.getWidth() >= 130 + 6 + 100 + extra;
+        exampleButton.setButtonText (longLabel ? txt ("Beat de ejemplo") : txt ("Ejemplo"));
+        exampleButton.setBounds (h.removeFromRight (longLabel ? 130 : 86)); h.removeFromRight (6);
         addButton.setBounds (h.removeFromRight (100));
         if (compact)
         {
