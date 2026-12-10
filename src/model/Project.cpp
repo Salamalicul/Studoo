@@ -235,7 +235,8 @@ void Project::ensureStructure()
     {
         const auto type = state.getChild (i).getType();
         const bool known = type == ids::CHANNELS || type == ids::PATTERNS || type == ids::PLAYLIST
-                        || type == ids::MIXER || type == ids::AUTOMATION || type == ids::MIDILINKS;
+                        || type == ids::MIXER || type == ids::AUTOMATION || type == ids::MIDILINKS
+                        || type == ids::MARKERS || type == ids::ARRANGEMENTS;
         if (! known || state.getChildWithName (type) != state.getChild (i))
             state.removeChild (i, nullptr);
     }
@@ -281,6 +282,8 @@ void Project::ensureStructure()
     keepOnly (playlist(), ids::CLIP, false, {});
     keepOnly (automation(), ids::LANE, false, { ids::POINT });
     keepOnly (state.getChildWithName (ids::MIDILINKS), ids::LINK, false, {});
+    keepOnly (state.getChildWithName (ids::MARKERS), ids::MARKER, false, {});
+    keepOnly (state.getChildWithName (ids::ARRANGEMENTS), ids::ARRANGEMENT, false, { ids::CLIP });
 
     // El mezclador: exactamente numMixerTracks pistas, en orden
     {

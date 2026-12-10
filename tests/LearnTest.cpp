@@ -279,6 +279,14 @@ int main()
             check (good == (int) templates::all().size(), u ("Todas las plantillas se cargan con su estructura"));
             Project p;
             templates::apply (p, "trap");
+            {
+                Project q;
+                juce::String err;
+                const bool loaded = q.loadFromXmlString (p.toXmlString(), err);
+                check (loaded && q.getState().getChildWithName (ids::MARKERS).getNumChildren() == p.getState().getChildWithName (ids::MARKERS).getNumChildren()
+                       && q.getState().getChildWithName (ids::MARKERS).getNumChildren() > 0,
+                       u ("Los marcadores se guardan y se vuelven a abrir"));
+            }
             check (std::abs ((double) p.getState()[ids::bpm] - 140.0) < 0.5 && p.getSongLengthSteps() >= 36 * 16,
                    u ("Plantilla de trap: 140 BPM y la canción entera montada"));
             bool namesOk = true, voiceFree = false;

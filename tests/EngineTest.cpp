@@ -1042,6 +1042,10 @@ int main (int argc, char* argv[])
                 v.switchArrangement ("Remix");
                 check (emptyRemix && back && v.playlist().getNumChildren() == 1 && v.getArrangementNames().size() == 2,
                        "Versiones de la canción: cada una guarda sus bloques");
+                Project v2;
+                juce::String verr;
+                check (v2.loadFromXmlString (v.toXmlString(), verr) && v2.getArrangementNames().size() == 2 && v2.getArrangementName() == "Remix",
+                       "Versiones de la canción: se guardan y se vuelven a abrir");
 
                 // Estirar un trozo de audio: dura más y el audio va más lento
                 Project st;

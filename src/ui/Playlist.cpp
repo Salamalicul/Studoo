@@ -1487,15 +1487,6 @@ void PlaylistGrid::mouseDown (const juce::MouseEvent& e)
     dragClip = clip;
     const bool audio = clip[ids::kind].toString() == "audio";
     const auto bounds = clipBounds (clip);
-    if (audio && bounds.getHeight() > 20.0f && e.position.y < bounds.getY() + 26.0f && e.position.y > bounds.getY() + 15.0f)
-    {
-        // Cuadraditos de los fundidos (arriba, en las esquinas de la onda)
-        const double start = clip[ids::start], length = clip[ids::length];
-        const float fx = stepsToX (start + (double) clip.getProperty (ids::fadeIn, 0.0));
-        const float ox = stepsToX (start + length - (double) clip.getProperty (ids::fadeOut, 0.0));
-        if (std::abs (e.position.x - juce::jmax (bounds.getX() + 3.0f, fx)) < 8.0f)  { dragMode = DragMode::fadeIn; return; }
-        if (std::abs (e.position.x - juce::jmin (bounds.getRight() - 3.0f, ox)) < 8.0f) { dragMode = DragMode::fadeOut; return; }
-    }
     if (audio && edge && e.mods.isShiftDown())
     {
         // Mayús + borde derecho: estirar el audio (más largo = más lento, sin cambiar el tono)
@@ -1506,6 +1497,15 @@ void PlaylistGrid::mouseDown (const juce::MouseEvent& e)
         clipOffset = clip[ids::offset];
         clipStretch = clip.getProperty (ids::stretchRatio, 1.0);
         return;
+    }
+    if (audio && ! e.mods.isShiftDown() && bounds.getHeight() > 20.0f && e.position.y < bounds.getY() + 26.0f && e.position.y > bounds.getY() + 15.0f)
+    {
+        // Cuadraditos de los fundidos (arriba, en las esquinas de la onda)
+        const double start = clip[ids::start], length = clip[ids::length];
+        const float fx = stepsToX (start + (double) clip.getProperty (ids::fadeIn, 0.0));
+        const float ox = stepsToX (start + length - (double) clip.getProperty (ids::fadeOut, 0.0));
+        if (std::abs (e.position.x - juce::jmax (bounds.getX() + 3.0f, fx)) < 8.0f)  { dragMode = DragMode::fadeIn; return; }
+        if (std::abs (e.position.x - juce::jmin (bounds.getRight() - 3.0f, ox)) < 8.0f) { dragMode = DragMode::fadeOut; return; }
     }
     const bool leftEdge = audio && ! edge && e.position.x < bounds.getX() + juce::jmin (8.0f, bounds.getWidth() * 0.3f);
     dragMode = leftEdge ? DragMode::trimStart : edge ? DragMode::resize : DragMode::move;
