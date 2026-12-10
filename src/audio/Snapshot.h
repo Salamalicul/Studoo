@@ -52,6 +52,9 @@ namespace studoo
         float attack = 0.0f, decay = 0.3f, sustain = 1.0f, release = 0.03f;
         float cutoff = 20000.0f, resonance = 0.1f;
         bool loop = false;
+        // Granular: muchos trocitos ("granos") del sample a la vez -> texturas y pads
+        bool granular = false;
+        float grainSize = 0.08f, grainPos = 0.3f, grainSpread = 0.2f, grainDensity = 4.0f;
     };
 
     struct Bass808Params
@@ -76,6 +79,8 @@ namespace studoo
         Bass808Params bass;
         SamplerParams sampler;
         std::vector<int> layerIndexes;   // capas: otros canales (posición) que tocan las mismas notas
+        bool midiOut = false;            // manda sus notas por MIDI a un aparato de fuera
+        int midiChannel = 1;
     };
 
     struct PatternSnap

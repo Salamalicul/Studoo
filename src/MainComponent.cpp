@@ -324,6 +324,9 @@ MainComponent::MainComponent()
     Colours::applyTheme (settings->getIntValue ("themeAccent", 0), settings->getIntValue ("themeBase", 0));
     lookAndFeel.refreshColours();
     engine.setMonitorTrack (settings->getBoolValue ("monitorFx", false) ? 7 : 0);
+    engine.setMidiClock (settings->getBoolValue ("midiClock", false));
+    if (const auto id = settings->getValue ("midiOutDevice"); id.isNotEmpty())
+        engine.setMidiOutput (juce::MidiOutput::openDevice (id));   // el aparato de la última vez (si está conectado)
 
     pluginHost = std::make_unique<PluginHost> (*settings);
     pro::start (settings.get());
@@ -818,6 +821,17 @@ void MainComponent::showFileMenu()
         rec.addItem (53, txt ("Cuenta atrás de 1 compás antes de grabar"), true, settings->getBoolValue ("countIn", true));
         rec.addItem (56, txt ("Grabar solo en la zona del bucle (pinchar y despinchar)"), true, settings->getBoolValue ("punch", false));
         menu.addSubMenu (txt ("Grabar"), rec);
+        juce::PopupMenu midiOut;
+        const auto devices = juce::MidiOutput::getAvailableDevices();
+        const auto current = settings->getValue ("midiOutDevice");
+        midiOut.addItem (90, txt ("Ninguna"), true, current.isEmpty() || ! engine.hasMidiOutput());
+        for (int i = 0; i < juce::jmin (20, devices.size()); ++i)
+            midiOut.addItem (91 + i, devices[i].name, true, devices[i].identifier == current && engine.hasMidiOutput());
+        if (devices.isEmpty())
+            midiOut.addItem (-1, txt ("(no hay ningún aparato MIDI conectado)"), false);
+        midiOut.addSeparator();
+        midiOut.addItem (89, txt ("Mandar el reloj (tempo, play y stop)"), true, settings->getBoolValue ("midiClock", false));
+        menu.addSubMenu (txt ("Salida MIDI"), midiOut);
         juce::PopupMenu theme, accentMenu, baseMenu;
         const char* accents[] = { "Naranja", "Azul", "Morado", "Verde", "Rosa", "Rojo" };
         for (int i = 0; i < 6; ++i)
@@ -849,6 +863,17 @@ void MainComponent::showFileMenu()
         rec.addItem (53, txt ("Cuenta atrás de 1 compás antes de grabar"), true, settings->getBoolValue ("countIn", true));
         rec.addItem (56, txt ("Grabar solo en la zona del bucle (pinchar y despinchar)"), true, settings->getBoolValue ("punch", false));
         menu.addSubMenu (txt ("Grabar"), rec);
+        juce::PopupMenu midiOut;
+        const auto devices = juce::MidiOutput::getAvailableDevices();
+        const auto current = settings->getValue ("midiOutDevice");
+        midiOut.addItem (90, txt ("Ninguna"), true, current.isEmpty() || ! engine.hasMidiOutput());
+        for (int i = 0; i < juce::jmin (20, devices.size()); ++i)
+            midiOut.addItem (91 + i, devices[i].name, true, devices[i].identifier == current && engine.hasMidiOutput());
+        if (devices.isEmpty())
+            midiOut.addItem (-1, txt ("(no hay ningún aparato MIDI conectado)"), false);
+        midiOut.addSeparator();
+        midiOut.addItem (89, txt ("Mandar el reloj (tempo, play y stop)"), true, settings->getBoolValue ("midiClock", false));
+        menu.addSubMenu (txt ("Salida MIDI"), midiOut);
         juce::PopupMenu theme, accentMenu, baseMenu;
         const char* accents[] = { "Naranja", "Azul", "Morado", "Verde", "Rosa", "Rojo" };
         for (int i = 0; i < 6; ++i)
@@ -970,6 +995,16 @@ void MainComponent::showFileMenu()
                            : txt ("Se graba todo lo que suene."));
                 break;
             case 54: showHistory(); break;
+            case 89:
+                settings->setValue ("midiClock", ! settings->getBoolValue ("midiClock", false));
+                settings->saveIfNeeded();
+                engine.setMidiClock (settings->getBoolValue ("midiClock", false));
+                break;
+            case 90:
+                settings->setValue ("midiOutDevice", juce::String());
+                settings->saveIfNeeded();
+                engine.setMidiOutput (nullptr);
+                break;
             case 55: exportZip(); break;
             case 70: case 71: case 72: case 73: case 74: case 75:
             case 80: case 81: case 82:
@@ -989,6 +1024,24 @@ void MainComponent::showFileMenu()
                 settings->saveIfNeeded();
                 break;
             default:
+                if (r >= 91 && r < 111)
+                {
+                    const auto devices = juce::MidiOutput::getAvailableDevices();
+                    if (r - 91 < devices.size())
+                    {
+                        auto out = juce::MidiOutput::openDevice (devices[r - 91].identifier);
+                        if (out == nullptr)
+                        {
+                            showMessage (txt ("Salida MIDI"), txt ("No se pudo abrir ese aparato MIDI."));
+                            break;
+                        }
+                        engine.setMidiOutput (std::move (out));
+                        settings->setValue ("midiOutDevice", devices[r - 91].identifier);
+                        settings->saveIfNeeded();
+                        setStatus (txt ("Salida MIDI: ") + devices[r - 91].name);
+                    }
+                    break;
+                }
                 if (r >= 60 && r - 60 < (int) templates::all().size())
                     newFromTemplate (templates::all()[(size_t) (r - 60)].id);
                 break;

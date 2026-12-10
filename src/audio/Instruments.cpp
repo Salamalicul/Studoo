@@ -79,7 +79,7 @@ void SamplerInstrument::prepare (double sampleRate, int maxBlockSize)
 void SamplerInstrument::setParameters (const ChannelSnap& c)
 {
     root = c.root;
-    oneShot = c.oneShot && ! c.sampler.loop;   // con bucle, la nota suena mientras la mantienes
+    oneShot = c.oneShot && ! c.sampler.loop && ! c.sampler.granular;   // con bucle o granular, suena mientras la mantienes
     const bool filterChanged = ! juce::approximatelyEqual (c.sampler.cutoff, params.cutoff)
                                || ! juce::approximatelyEqual (c.sampler.resonance, params.resonance);
     params = c.sampler;
@@ -253,6 +253,11 @@ void SamplerInstrument::renderVoices (juce::AudioBuffer<float>& out, int start, 
         const float* srcL = src.getReadPointer (0);
         const float* srcR = src.getNumChannels() > 1 ? src.getReadPointer (1) : srcL;
 
+        if (params.granular)
+        {
+            renderGranular (v, outL, outR, num);
+            continue;
+        }
         const bool filtering = params.cutoff < 19000.0f;
         const bool looping = params.loop && ! params.reverse;
         for (int i = 0; i < num; ++i)
@@ -303,6 +308,65 @@ void SamplerInstrument::renderVoices (juce::AudioBuffer<float>& out, int start, 
     }
 }
 
+void SamplerInstrument::renderGranular (Voice& v, float* outL, float* outR, int num)
+{
+    // Granular: cada pocos milisegundos empieza un "grano" (un trocito del sample con un fundido
+    // de entrada y salida). Muchos granos a la vez forman una textura que dura lo que la nota.
+    const auto& src = v.data->buffer;
+    const int length = src.getNumSamples();
+    const float* srcL = src.getReadPointer (0);
+    const float* srcR = src.getNumChannels() > 1 ? src.getReadPointer (1) : srcL;
+    const int grainLen = juce::jmax (32, (int) (params.grainSize * sr));
+    const int every = juce::jmax (1, (int) (grainLen / juce::jmax (1.0f, params.grainDensity)));
+    const double inc = std::abs (v.increment);
+    const float norm = 1.0f / juce::jmax (1.0f, params.grainDensity * 0.5f);
+    const double region = juce::jmax (2.0, v.regionEnd - v.regionStart);
+    for (int i = 0; i < num; ++i)
+    {
+        if (--v.grainTimer <= 0)
+        {
+            v.grainTimer = every;
+            for (auto& g : v.grains)
+                if (! g.active)
+                {
+                    const double where = juce::jlimit (0.0, 1.0, (double) params.grainPos + (random.nextDouble() - 0.5) * params.grainSpread);
+                    g.pos = v.regionStart + where * (region - grainLen * inc - 2.0);
+                    g.pos = juce::jlimit (v.regionStart, juce::jmax (v.regionStart, v.regionEnd - 2.0), g.pos);
+                    g.age = 0;
+                    g.length = grainLen;
+                    g.active = true;
+                    break;
+                }
+        }
+        float l = 0.0f, r = 0.0f;
+        for (auto& g : v.grains)
+        {
+            if (! g.active) continue;
+            const int idx = (int) g.pos;
+            if (idx < 0 || idx + 1 >= length || g.age >= g.length)
+            {
+                g.active = false;
+                continue;
+            }
+            const float frac = (float) (g.pos - idx);
+            const float w = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) g.age / (float) g.length);
+            l += (srcL[idx] + (srcL[idx + 1] - srcL[idx]) * frac) * w;
+            r += (srcR[idx] + (srcR[idx + 1] - srcR[idx]) * frac) * w;
+            g.pos += inc;
+            ++g.age;
+        }
+        const float env = v.adsr.getNextSample() * v.gain * norm;
+        outL[i] += l * env * v.gl;
+        outR[i] += r * env * v.gr;
+        if (! v.adsr.isActive())
+        {
+            v.active = false;
+            for (auto& g : v.grains) g.active = false;
+            break;
+        }
+    }
+}
+
 // ============================================================================
 //  Sintetizador
 // ============================================================================
@@ -316,6 +380,7 @@ void SynthInstrument::prepare (double sampleRate, int maxBlockSize)
         v.filter.prepare (spec);
         v.filter.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
         v.note = -1;
+        v.ks.assign ((size_t) (sampleRate / 20.0) + 4, 0.0f);   // hasta 20 Hz
     }
 }
 
@@ -418,6 +483,19 @@ void SynthInstrument::noteOn (int note, float velocity)
     panGains (extras.pan, voice->gl, voice->gr);
     voice->modMul = std::pow (2.0f, extras.mod * 3.0f);
     updateVoiceFrequency (*voice);
+    if (params.wave == 8 && ! voice->ks.empty())
+    {
+        // Cuerda pulsada: se "pellizca" la cuerda con un golpe de ruido (más o menos brillante)
+        voice->ksLen = juce::jlimit (2, (int) voice->ks.size() - 1, juce::roundToInt (1.0 / juce::jmax (1.0e-6, voice->inc1)));
+        voice->ksPos = 0;
+        float lp = 0.0f;
+        const float bright = 0.15f + 0.85f * params.timbre;
+        for (int k = 0; k < voice->ksLen; ++k)
+        {
+            lp += (ksNoise.nextFloat() * 2.0f - 1.0f - lp) * bright;
+            voice->ks[(size_t) k] = lp;
+        }
+    }
     voice->filter.reset();
     voice->filter.setCutoffFrequency (juce::jlimit (20.0f, (float) (sr * 0.45), cutoffNow * voice->modMul));
     voice->filter.setResonance (0.707f + juce::jlimit (0.0f, 1.0f, params.resonance) * 8.0f);
@@ -516,6 +594,8 @@ void SynthInstrument::renderVoiceRange (float* outL, float* outR, int num)
         }
 
         const double glideCoef = v.glideTime > 0.001f ? std::exp (-1.0 / (v.glideTime * 0.25 * sr)) : 0.0;
+        // Cuerda pulsada: cuánto se apaga en cada vuelta (con la caída: más caída = suena más rato)
+        const float ksDamp = v.ksLen > 1 ? (float) std::pow (0.001, (double) v.ksLen / (juce::jmax (0.05f, params.decay) * 3.0 * sr)) : 1.0f;
         for (int i = 0; i < num; ++i)
         {
             if (! juce::approximatelyEqual (v.glideRatio, 1.0))
@@ -536,6 +616,19 @@ void SynthInstrument::renderVoiceRange (float* outL, float* outR, int num)
                     ph += inc; if (ph >= 1.0) ph -= 1.0;
                 }
                 osc = sum / std::sqrt ((float) n);
+            }
+            else if (params.wave == 8)
+            {
+                // Cuerda pulsada (Karplus-Strong): la cuerda se repite y cada vuelta suena un poco más apagada
+                if (v.ksLen >= 2)
+                {
+                    const int next = v.ksPos + 1 >= v.ksLen ? 0 : v.ksPos + 1;
+                    const float y = v.ks[(size_t) v.ksPos];
+                    v.ks[(size_t) v.ksPos] = 0.5f * (y + v.ks[(size_t) next]) * ksDamp;
+                    v.ksPos = next;
+                    osc = y * 1.6f;
+                }
+                else osc = 0.0f;
             }
             else if (params.wave == 7)
             {

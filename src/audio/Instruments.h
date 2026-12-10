@@ -89,6 +89,10 @@ namespace studoo
             double glideRatio = 1.0;                      // nota deslizante: empieza en el tono de la anterior
             juce::ADSR adsr;                              // envolvente del sampler
             juce::dsp::StateVariableTPTFilter<float> filter;
+            // Granular
+            struct Grain { double pos = 0.0; int age = 0, length = 0; bool active = false; };
+            std::array<Grain, 8> grains;
+            int grainTimer = 0;
             bool releasing = false;
             juce::uint32 age = 0;
         };
@@ -103,6 +107,8 @@ namespace studoo
         bool oneShot = true;
         SamplerParams params;
         juce::uint32 ageCounter = 0;
+        juce::Random random;
+        void renderGranular (Voice&, float* outL, float* outR, int num);
     };
 
     // ------------------------------------------------------------------------
@@ -131,6 +137,8 @@ namespace studoo
             float modMul = 1.0f;       // modulación: abre el filtro (x veces el corte)
             bool released = false;     // ya se soltó (está en su cola)
             std::array<double, 7> uni {};   // supersaw: fase de cada sierra; 3 osciladores: el sub grave
+            std::vector<float> ks;          // cuerda pulsada: la "cuerda" (un trocito de sonido que se repite)
+            int ksPos = 0, ksLen = 0;
             juce::ADSR adsr;
             juce::dsp::StateVariableTPTFilter<float> filter;
             juce::uint32 age = 0;
@@ -145,6 +153,7 @@ namespace studoo
         SynthParams params;
         double sr = 44100.0;
         double lfoPhase = 0.0;   // LFO que mueve el filtro ("wobble")
+        juce::Random ksNoise;    // el "pellizco" de la cuerda pulsada
         juce::uint32 ageCounter = 0;
     };
 

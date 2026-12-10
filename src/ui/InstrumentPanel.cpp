@@ -275,16 +275,18 @@ void InstrumentPanel::setChannel (juce::ValueTree ch)
                         g.fillAll (Colours::panel);
                         g.setColour (Colours::text);
                         g.setFont (Fonts::bold (13.0f));
-                        g.drawText (txt ("Envolvente, filtro y bucle del sample"), 10, 6, getWidth() - 20, 18, juce::Justification::centredLeft);
+                        g.drawText (txt ("Envolvente, filtro, granular y bucle del sample"), 10, 6, getWidth() - 20, 18, juce::Justification::centredLeft);
                     }
                     void resized() override
                     {
-                        int x = 10;
+                        // Fila 1: envolvente y filtro; fila 2: granular (desde el botón "Granular") y bucle
+                        int x = 10, y = 30;
                         for (auto* c : items)
                         {
                             const bool toggle = dynamic_cast<juce::ToggleButton*> (c) != nullptr;
-                            c->setBounds (x, toggle ? 44 : 30, toggle ? 90 : 62, toggle ? 26 : 58);
-                            x += toggle ? 96 : 66;
+                            if (toggle && c->getName() != "loop" && x > 10) { x = 10; y += 72; }
+                            c->setBounds (x, toggle ? y + 14 : y, toggle ? 100 : 62, toggle ? 26 : 58);
+                            x += toggle ? 106 : 66;
                         }
                     }
                 };
@@ -307,13 +309,29 @@ void InstrumentPanel::setChannel (juce::ValueTree ch)
                 knob ("Filtro", txt ("Quita agudos: más bajo = más oscuro. Al máximo no hace nada."), ids::smpCutoff, 40.0, 20000.0, 20000.0, 1500.0)
                     ->setDisplayFunction ([] (double v) { return v >= 19500.0 ? txt ("Abierto") : juce::String ((int) v) + " Hz"; });
                 knob ("Resonancia", txt ("Realza la zona del filtro."), ids::smpReso, 0.0, 1.0, 0.1, 0.0);
+                auto* gran = new juce::ToggleButton ("Granular");
+                gran->setTooltip (txt ("Modo granular: el sample se convierte en una nube de trocitos (granos). Sale una textura o un pad "
+                                       "que dura mientras mantienes la nota. Prueba con voces o acordes."));
+                gran->getToggleStateValue().referTo (channel.getPropertyAsValue (ids::granular, ctx.project.um()));
+                makeNonFocusing (*gran);
+                panel->items.add (gran);
+                panel->addAndMakeVisible (gran);
+                auto pct2 = [] (double v) { return juce::String ((int) std::round (v * 100.0)) + "%"; };
+                knob (txt ("Grano"), txt ("Tamaño de cada grano: pequeño = textura con grano; grande = más parecido al original."),
+                      ids::grainSize, 0.01, 0.5, 0.08, 0.1)->setDisplayFunction ([] (double v) { return juce::String ((int) (v * 1000.0)) + " ms"; });
+                knob (txt ("Posición"), txt ("De qué parte del sample salen los granos."), ids::grainPos, 0.0, 1.0, 0.3, 0.0)->setDisplayFunction (pct2);
+                knob (txt ("Reparto"), txt ("Cuánto se reparten por el sample (más = más nube)."), ids::grainSpread, 0.0, 1.0, 0.2, 0.0)->setDisplayFunction (pct2);
+                knob (txt ("Densidad"), txt ("Cuántos granos suenan a la vez."), ids::grainDensity, 1.0, 8.0, 4.0, 0.0)
+                    ->setDisplayFunction ([] (double v) { return juce::String (v, 1); });
+
                 auto* loop = new juce::ToggleButton ("Bucle");
+                loop->setName ("loop");
                 loop->setTooltip (txt ("El sample (entre Inicio y Final) se repite mientras mantienes la nota."));
                 loop->getToggleStateValue().referTo (channel.getPropertyAsValue (ids::smpLoop, ctx.project.um()));
                 makeNonFocusing (*loop);
                 panel->items.add (loop);
                 panel->addAndMakeVisible (loop);
-                panel->setSize (10 + 6 * 66 + 96 + 10, 96);
+                panel->setSize (500, 176);
                 juce::ignoreUnused (box);
                 auto* top = getTopLevelComponent();
                 juce::CallOutBox::launchAsynchronously (std::move (panel), top->getLocalArea (shaping->getParentComponent(), shaping->getBounds()), top);
@@ -364,7 +382,7 @@ void InstrumentPanel::setChannel (juce::ValueTree ch)
             typeName = "Sintetizador";
             auto* wave = new juce::ComboBox();
             wave->addItemList ({ "Sierra", "Cuadrada", "Seno", txt ("Triángulo"), "FM", txt ("Tabla de ondas"),
-                                 "Supersaw", txt ("3 osciladores") }, 1);
+                                 "Supersaw", txt ("3 osciladores"), txt ("Cuerda pulsada") }, 1);
             wave->setTooltip (txt ("Forma de onda: el \"color\" básico del sonido."));
             wave->setSelectedId ((int) channel[ids::wave] + 1, juce::dontSendNotification);
             wave->onChange = [this, wave]
@@ -389,7 +407,8 @@ void InstrumentPanel::setChannel (juce::ValueTree ch)
             addKnob ("Desafinar", txt ("Separa los osciladores: sonido más ancho. En Supersaw, cuánto se separan las 7 sierras."), ids::detune, 0.0, 50.0, 8.0)
                 ->setValueSuffix (" cents", 0);
             addKnob ("Timbre", txt ("En FM: cuánto se modula (más = más metálico y brillante). En Tabla de ondas: "
-                                    "cambia la forma de la onda de suave (seno) a fuerte (cuadrada)."),
+                                    "cambia la forma de la onda de suave (seno) a fuerte (cuadrada). En Cuerda pulsada: "
+                                    "lo brillante que es el pellizco (y la Caída, lo que dura la cuerda)."),
                      ids::timbre, 0.0, 1.0, 0.5)->setDisplayFunction ([] (double v) { return juce::String ((int) (v * 100.0)) + "%"; });
             auto* ratio = addKnob ("FM ratio", txt ("Solo en FM: la frecuencia del modulador. 1 = suave (piano), 2-3 = campanas, 4+ = metálico."),
                                    ids::fmRatio, 1.0, 8.0, 2.0);

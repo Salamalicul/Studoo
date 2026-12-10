@@ -1,6 +1,18 @@
 ## 🎶 Studoo: tu estudio para hacer música y beats, en español
 
-### 🆕 Novedades de la versión 2.3: más sonidos y trabajar más rápido
+### 🆕 Novedades de la versión 2.4: afinar voces, más color y más sonidos reales
+- 🎤 **Editar el tono nota a nota**: Studoo encuentra cada nota de tu grabación; arrástrala arriba o abajo o pulsa **Afinar todo**.
+- ✂️ **Estirar audio** arrastrando su borde (Mayús), **fundidos** arrastrando las esquinas y **pinchar**: grabar solo en una zona.
+- 🎛️ **Efectos nuevos**: bitcrusher, de-esser, saturación de cinta, auto-wah y **reverb de sala real** (estudio, sala, pasillo, iglesia).
+- 🎨 **Colores y grupos de canales**, con un filtro para ver solo una parte (la batería, los sintes...).
+- 🗂️ **Versiones de la canción**: la normal, un remix, una versión corta... en el mismo proyecto.
+- 🥁 **Mover pasos** un poquito antes o después (más groove).
+- 🌫️ **Sampler granular** para texturas y pads.
+- 🎸 **Cuerda pulsada** y **10 instrumentos reales** (guitarras, arpa, bajo eléctrico, piano, cuerdas, flauta, clarinete, violonchelo...).
+- 🎹 **Salida MIDI**: tus notas suenan en un teclado o sinte de verdad, y el **reloj MIDI** sincroniza el tempo.
+- 🎓 **Aprende**: 1 lección nueva y 5 palabras más.
+
+### Novedades de la versión 2.3: más sonidos y trabajar más rápido
 - 🗂️ **Playlist**: elige **varios bloques** a la vez (Ctrl + clic o Ctrl + arrastrar), muévelos juntos, **cópialos y pégalos** (Ctrl+C / Ctrl+V), **duplícalos** (Ctrl+B) y **corta** los bloques de patrón en dos.
 - 📈 **Automatización** con **curvas** (suave, escalón, rápida, lenta) y **LFO** (el control sube y baja solo, a ritmo).
 - 🎹 **Sampler** con **envolvente**, **filtro** y **bucle**.

@@ -121,6 +121,17 @@ namespace studoo
         struct RecordingResult { juce::File file; double startSteps = 0.0, lengthSteps = 0.0; bool valid = false; };
         RecordingResult stopRecording();
         bool isRecording() const { return recording.load(); }
+        // --- Salida MIDI: notas de los canales con "midiOut" y el reloj (tempo, play y stop) -----------
+        void setMidiOutput (std::unique_ptr<juce::MidiOutput>);   // nullptr = ninguna (hilo principal)
+        bool hasMidiOutput() const;
+        // Pruebas: llena la cola de salida MIDI aunque no haya ningún aparato conectado
+        void enableMidiOutQueue (bool on)     { midiOutActive.store (on); }
+        void setMidiClock (bool on)          { midiClock.store (on); }
+        bool isMidiClockOn() const           { return midiClock.load(); }
+        // Saca los mensajes que el motor quiere mandar (los que ya toca mandar si onlyDue). Lo usa el
+        // hilo que los envía (y las pruebas).
+        void drainMidiOut (std::function<void (const juce::MidiMessage&)> send, bool onlyDue);
+
         // Las pruebas automáticas no tienen tarjeta de sonido: así le dicen al motor cuántas entradas hay
         void setInputChannels (int n) { numInputChannels = n; }
         // Escucharte con efectos: lo que entra por el micrófono suena por esta pista del mezclador (0 = apagado)
@@ -180,6 +191,18 @@ namespace studoo
         std::atomic<bool> liveMode { false };
         std::atomic<int> monitorTrack { 0 }, countInBeats { 0 };
         std::atomic<double> punchFrom { 0.0 }, punchTo { 0.0 };
+        // Salida MIDI
+        struct OutMidi { juce::uint8 bytes[3] {}; int size = 0; double timeMs = 0.0; };
+        juce::AbstractFifo midiOutFifo { 4096 };
+        std::vector<OutMidi> midiOutData = std::vector<OutMidi> (4096);
+        std::vector<OutMidi> midiOutPending;            // solo el hilo que envía
+        std::atomic<bool> midiClock { false }, midiOutActive { false };
+        bool clockWasPlaying = false;                    // solo el hilo de audio
+        double clockPhase = 0.0;
+        void pushMidiOut (const juce::MidiMessage&, double timeMs);
+        struct MidiSender;
+        std::unique_ptr<MidiSender> midiSender;
+        juce::CriticalSection midiSenderLock;
         juce::int64 countInLeft = 0, countInBeatLength = 1;   // solo el hilo de audio
         juce::int64 countInFirst = 0;
         struct LiveSlot { int uid = 0; double start = 0.0; bool starting = false, stopping = false; };

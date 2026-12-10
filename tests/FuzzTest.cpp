@@ -114,7 +114,10 @@ namespace
             ids::noteMod, ids::slide, ids::ghostNotes, ids::layers, juce::Identifier ("pluginDesc9"), juce::Identifier ("tgroup3"),
             juce::Identifier ("tfold2"), juce::Identifier ("tname1"),
             ids::shape, ids::lfoShape, ids::lfoSteps, ids::lfoDepth, ids::smpAttack, ids::smpDecay, ids::smpSustain, ids::smpRelease,
-            ids::smpCutoff, ids::smpReso, ids::smpLoop, ids::unison };
+            ids::smpCutoff, ids::smpReso, ids::smpLoop, ids::unison,
+            ids::bitcrush, ids::deEss, ids::tape, ids::envFilter, ids::roomType, ids::roomMix, ids::stepShift, ids::arrangement,
+            ids::chGroup, ids::stretchRatio, ids::granular, ids::grainSize, ids::grainPos, ids::grainSpread, ids::grainDensity,
+            ids::midiOut, ids::midiChannel };
 
         // Recorre todo el árbol y cambia, borra o duplica cosas al azar
         std::function<void (juce::ValueTree)> mutate = [&] (juce::ValueTree t)
@@ -142,7 +145,7 @@ namespace
         {
             static const juce::Identifier types[] = { ids::CHANNEL, ids::PATTERN, ids::NOTE, ids::STEPSET, ids::CLIP,
                                                       ids::TRACK, ids::LANE, ids::POINT, ids::CHANNELS, ids::MIXER, ids::ZONE,
-                                                      ids::MARKERS, ids::MARKER };
+                                                      ids::MARKERS, ids::MARKER, ids::ARRANGEMENTS, ids::ARRANGEMENT };
             for (int i = 0; i < 5; ++i)
             {
                 juce::ValueTree n (types[rng.nextInt ((int) std::size (types))]);

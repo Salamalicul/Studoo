@@ -13,6 +13,10 @@ AudioEngine::AudioEngine()
 
 AudioEngine::~AudioEngine()
 {
+    {
+        const juce::ScopedLock sl (midiSenderLock);
+        midiSender.reset();
+    }
     stopRecording();
     writerThread.stopThread (2000);
 
@@ -685,6 +689,68 @@ void AudioEngine::collectPatternEvents (const Snapshot& snap, const PatternSnap&
 // ============================================================================
 //  Modo directo
 // ============================================================================
+// ============================================================================
+//  Salida MIDI
+// ============================================================================
+struct AudioEngine::MidiSender : public juce::HighResolutionTimer
+{
+    MidiSender (AudioEngine& e, std::unique_ptr<juce::MidiOutput> o) : engine (e), out (std::move (o)) { startTimer (1); }
+    ~MidiSender() override { stopTimer(); }
+    void hiResTimerCallback() override
+    {
+        engine.drainMidiOut ([this] (const juce::MidiMessage& m) { out->sendMessageNow (m); }, true);
+    }
+    AudioEngine& engine;
+    std::unique_ptr<juce::MidiOutput> out;
+};
+
+void AudioEngine::setMidiOutput (std::unique_ptr<juce::MidiOutput> output)
+{
+    const juce::ScopedLock sl (midiSenderLock);
+    midiOutActive.store (false);
+    midiSender.reset();
+    if (output != nullptr)
+    {
+        midiSender = std::make_unique<MidiSender> (*this, std::move (output));
+        midiOutActive.store (true);
+    }
+}
+
+bool AudioEngine::hasMidiOutput() const
+{
+    return midiOutActive.load();
+}
+
+void AudioEngine::pushMidiOut (const juce::MidiMessage& m, double timeMs)
+{
+    if (m.getRawDataSize() > 3)
+        return;
+    const auto scope = midiOutFifo.write (1);
+    auto* slot = scope.blockSize1 > 0 ? &midiOutData[(size_t) scope.startIndex1]
+               : scope.blockSize2 > 0 ? &midiOutData[(size_t) scope.startIndex2] : nullptr;
+    if (slot == nullptr)
+        return;   // lleno: se pierde (no debería pasar)
+    slot->size = m.getRawDataSize();
+    std::memcpy (slot->bytes, m.getRawData(), (size_t) slot->size);
+    slot->timeMs = timeMs;
+}
+
+void AudioEngine::drainMidiOut (std::function<void (const juce::MidiMessage&)> send, bool onlyDue)
+{
+    const auto scope = midiOutFifo.read (midiOutFifo.getNumReady());
+    scope.forEach ([this] (int i) { midiOutPending.push_back (midiOutData[(size_t) i]); });
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    size_t sent = 0;
+    for (; sent < midiOutPending.size(); ++sent)
+    {
+        const auto& m = midiOutPending[sent];
+        if (onlyDue && m.timeMs > now)
+            break;   // aún no le toca (están en orden)
+        send (juce::MidiMessage (m.bytes, m.size));
+    }
+    midiOutPending.erase (midiOutPending.begin(), midiOutPending.begin() + (std::ptrdiff_t) sent);
+}
+
 void AudioEngine::drainScoreLog()
 {
     const auto scope = scoreFifo.read (scoreFifo.getNumReady());
@@ -960,6 +1026,9 @@ void AudioEngine::renderChunk (const float* const* inputs, int numInputs, float*
     if (requested >= 0.0)
         releaseAllNotes();
 
+    // Momento real de este trocito (para la salida MIDI): un bloque de margen para que llegue a tiempo
+    const double chunkWallMs = juce::Time::getMillisecondCounterHiRes() + 1000.0 * blockSize / sampleRate;
+
     // Cuenta atrás: unos clics de metrónomo antes de empezar (el transporte espera)
     if (const int beats = countInBeats.exchange (0); beats > 0 && snapshot != nullptr)
     {
@@ -1032,6 +1101,28 @@ void AudioEngine::renderChunk (const float* const* inputs, int numInputs, float*
     const double chunkBpm = song ? snap->bpmAt (chunkStartPos) : snap->bpm;
     currentBpm.store (chunkBpm);
     const double samplesPerStep = sampleRate * 60.0 / chunkBpm / stepsPerBeat;
+
+    // Reloj MIDI: 24 pulsos por tiempo (6 por paso), y "start" / "stop" al empezar y parar
+    if (midiClock.load() && midiOutActive.load() && ! exportingSong.load())
+    {
+        if (isPlaying && ! clockWasPlaying)
+        {
+            pushMidiOut (juce::MidiMessage::midiStart(), chunkWallMs);
+            clockPhase = 0.0;
+        }
+        else if (! isPlaying && clockWasPlaying)
+        {
+            pushMidiOut (juce::MidiMessage::midiStop(), chunkWallMs);
+        }
+        if (isPlaying)
+        {
+            const double pulsesPerSample = 6.0 / samplesPerStep;
+            for (double next = std::ceil (clockPhase - 1.0e-9); next < clockPhase + n * pulsesPerSample; next += 1.0)
+                pushMidiOut (juce::MidiMessage::midiClock(), chunkWallMs + (next - clockPhase) / pulsesPerSample * 1000.0 / sampleRate);
+            clockPhase += n * pulsesPerSample;
+        }
+    }
+    clockWasPlaying = isPlaying;
 
     // Grabar lo que se toca en el teclado MIDI (solo en modo patrón y sonando)
     if (isPlaying && ! song && midiRecording.load() && ! liveMidi.isEmpty())
@@ -1174,6 +1265,17 @@ void AudioEngine::renderChunk (const float* const* inputs, int numInputs, float*
             {
                 rt.instrument->setParameters (ch);
             }
+            // Salida MIDI: las notas de este canal también salen hacia el aparato de fuera
+            if (ch.midiOut && midiOutActive.load())
+                for (const auto meta : rt.midi)
+                {
+                    const auto m = meta.getMessage();
+                    if (! m.isNoteOnOrOff())
+                        continue;
+                    auto copy = m.isNoteOn() ? juce::MidiMessage::noteOn (ch.midiChannel, m.getNoteNumber(), m.getVelocity())
+                                             : juce::MidiMessage::noteOff (ch.midiChannel, m.getNoteNumber());
+                    pushMidiOut (copy, chunkWallMs + meta.samplePosition * 1000.0 / sampleRate);
+                }
             rt.instrument->render (rt.buffer, rt.midi, n);
 
             const float level = juce::jmax (rt.buffer.getMagnitude (0, 0, n),

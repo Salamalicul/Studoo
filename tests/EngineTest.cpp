@@ -957,7 +957,13 @@ int main (int argc, char* argv[])
                     MixerTrack track;
                     track.prepare (sampleRate, blockSize);
                     track.setRoom (room);
-                    if (room > 0) juce::Thread::sleep (400);   // la sala se prepara en segundo plano
+                    if (room > 0)
+                        for (int k = 0; k < 20; ++k)   // la sala se prepara en segundo plano: se le da tiempo
+                        {
+                            track.getBuffer().clear();
+                            track.process (blockSize, p, 120.0, false);
+                            juce::Thread::sleep (100);
+                        }
                     const int total = (int) (seconds * sampleRate);
                     juce::AudioBuffer<float> out (2, total);
                     double phase = 0.0;
@@ -1069,6 +1075,76 @@ int main (int argc, char* argv[])
                 check (result.valid && std::abs (result.startSteps - 8.0) < 0.5 && std::abs (result.lengthSteps - 8.0) < 0.6,
                        "Pinchar: solo se graba dentro de la zona marcada");
                 recFile.deleteFile();
+            }
+
+            // Tanda F: granular, cuerda pulsada y salida MIDI
+            {
+                Project p;
+                auto hat = p.findChannelByBuiltin ("builtin:snare");
+                for (auto c : p.channels()) if (c != hat) c.setProperty (ids::muted, true, nullptr);
+                hat.setProperty (ids::granular, true, nullptr);
+                p.addNote (p.getCurrentPattern(), hat[ids::uid], 0.0, 12.0, 60);
+                auto eOwned = std::make_unique<AudioEngine>();
+                auto& e = *eOwned;
+                e.prepare (sampleRate, blockSize);
+                e.updateFromProject (p.getState(), cache);
+                e.play();
+                auto out = renderSeconds (e, 1.2);
+                check (out.getRMSLevel (0, (int) (sampleRate * 0.8), 4410) > 0.003f && isFinite (out) && out.getMagnitude (0, 0, out.getNumSamples()) <= 1.0f,
+                       "Sampler granular: una caja corta se convierte en una textura que dura toda la nota");
+
+                Project k;
+                auto syn = k.findChannelByType (ChannelType::synth);
+                for (auto c : k.channels()) if (c != syn) c.setProperty (ids::muted, true, nullptr);
+                syn.setProperty (ids::wave, 8, nullptr);
+                syn.setProperty (ids::cutoff, 18000.0f, nullptr);
+                syn.setProperty (ids::sustain, 0.0f, nullptr);
+                syn.setProperty (ids::decay, 2.0f, nullptr);
+                k.addNote (k.getCurrentPattern(), syn[ids::uid], 0.0, 8.0, 57);   // La3 = 220 Hz
+                auto ke = std::make_unique<AudioEngine>();
+                ke->prepare (sampleRate, blockSize);
+                ke->updateFromProject (k.getState(), cache);
+                ke->play();
+                auto pluck = renderSeconds (*ke, 0.6);
+                // Tono por autocorrelación (la cuerda tiene muchos armónicos)
+                int bestLag = 0;
+                double bestCorr = -1.0e9;
+                for (int lag = 80; lag < 600; ++lag)
+                {
+                    double c = 0.0;
+                    for (int i = 8820; i < 8820 + 4096; ++i) c += pluck.getSample (0, i) * pluck.getSample (0, i + lag);
+                    if (c > bestCorr) { bestCorr = c; bestLag = lag; }
+                }
+                const double hz = sampleRate / juce::jmax (1, bestLag);
+                check (pluck.getRMSLevel (0, 0, 4410) > pluck.getRMSLevel (0, 22050, 4410) && std::abs (hz - 220.0) < 25.0 && isFinite (pluck),
+                       "Cuerda pulsada: suena en su nota y se va apagando como una guitarra");
+
+                // Salida MIDI: las notas del canal y el reloj
+                Project m;
+                auto kick = m.findChannelByBuiltin ("builtin:kick");
+                kick.setProperty (ids::midiOut, true, nullptr);
+                kick.setProperty (ids::midiChannel, 10, nullptr);
+                for (int st : { 0, 4, 8, 12 }) m.setStep (m.getCurrentPattern(), kick[ids::uid], st, true);
+                auto me = std::make_unique<AudioEngine>();
+                me->prepare (sampleRate, blockSize);
+                me->updateFromProject (m.getState(), cache);
+                me->enableMidiOutQueue (true);
+                me->setMidiClock (true);
+                me->play();
+                renderSeconds (*me, 60.0 / 140.0 * 4.0);   // 1 compás
+                me->stop();
+                renderSeconds (*me, 0.05);
+                int notesOn = 0, clocks = 0, starts = 0, stops = 0;
+                bool rightChannel = true;
+                me->drainMidiOut ([&] (const juce::MidiMessage& msg)
+                {
+                    if (msg.isNoteOn()) { ++notesOn; rightChannel = rightChannel && msg.getChannel() == 10; }
+                    if (msg.isMidiClock()) ++clocks;
+                    if (msg.isMidiStart()) ++starts;
+                    if (msg.isMidiStop()) ++stops;
+                }, false);
+                check (notesOn == 4 && rightChannel, "Salida MIDI: las notas del canal salen por su canal MIDI");
+                check (std::abs (clocks - 96) <= 2 && starts == 1 && stops == 1, "Reloj MIDI: 24 pulsos por tiempo, con start y stop");
             }
 
             // Modo directo: un patrón lanzado suena; al pararlo, se calla en el siguiente compás

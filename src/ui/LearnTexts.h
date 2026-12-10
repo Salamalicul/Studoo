@@ -1659,5 +1659,44 @@ Ctrl + clic (o Ctrl + arrastrar) para elegir **varios bloques**. Muévelos junto
 [ir:pianoroll|Ir al Piano roll]
 
 ? Escribe la progresión VI – IV – I – V con el sonido "Supersaw trance", ponle rasgueo y crea un bombo con el sinte de batería.)TXT" },
+
+    // =========================================================================
+    { "Nivel 9 · Producción avanzada", "Afinar voces y dar color a la mezcla", "9 min",
+      "como afinar una voz nota a nota de-esser saturacion de cinta",
+R"TXT(Esta lección es para cuando ya grabas voces y quieres que suenen como en un disco.
+
+[anim:grabar|Grabas, afinas, limpias y le das color]
+
+## Afinar la voz nota a nota
+Clic derecho en tu grabación (en la Playlist) → Editar el audio → **Editar el tono nota a nota**.
+- Studoo dibuja cada nota que cantaste como un bloque. **Verde** = afinada; **naranja** = desafinada.
+- Arrastra un bloque arriba o abajo para cambiar la nota. Doble clic: afinarla. **Afinar todo**: todas a la vez.
+- La línea blanca es cómo cantaste de verdad (con tu vibrato).
+
+> A diferencia del autotune, aquí solo se cambian las notas que tú quieres. Suena mucho más natural.
+
+## Limpiar la voz
+- **De-esser** (FX+): quita las "eses" que pitan (ssss).
+- **Pinchar** (menú → Grabar): marca la zona con **Bucle** y solo se graba ahí. Ideal para repetir solo una frase.
+
+## Dar color
+- **Cinta**: el sonido cálido de los estudios antiguos. Un poco en el Master queda genial.
+- **Bitcrusher**: sonido "roto", de videojuego. Para efectos y hyperpop.
+- **Auto-wah**: el filtro se abre con cada golpe. Pruébalo en un bajo.
+- **Reverb de sala real**: elige estudio, sala, pasillo o iglesia. Suena como si estuvieras allí.
+
+## Más trucos
+- **Estirar**: Mayús + arrastrar el borde derecho de un trozo de audio. Dura más sin cambiar el tono.
+- **Fundidos**: arrastra los cuadraditos de arriba de cada trozo de audio.
+- **Mover pasos** (Editor de pasos → Mover): un golpe un poco tarde da "groove".
+- **Versiones de la canción** (Playlist → Versión): la normal, un remix, una versión corta... en el mismo proyecto.
+- **Colores y grupos de canales**: clic derecho en un canal. Arriba, "Ver" muestra solo un grupo.
+- **Sampler granular**: convierte cualquier sonido en una textura.
+- **Cuerda pulsada**: guitarras, arpas y bajos de verdad, en el Sintetizador.
+- **Salida MIDI**: tus notas pueden sonar en un teclado o sinte de verdad.
+
+[ir:playlist|Ir a la Playlist]
+
+? Graba una frase, ábrela en "Editar el tono nota a nota", pulsa Afinar todo y compara. Luego ponle De-esser y la sala "Estudio".)TXT" },
     };
 }

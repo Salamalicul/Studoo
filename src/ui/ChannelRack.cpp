@@ -1381,6 +1381,11 @@ void ChannelRack::showChannelMenu (int uid)
         menu.addSeparator();
         menu.addSubMenu (txt ("Color del canal"), colours);
         menu.addSubMenu (txt ("Grupo (para el filtro \"Ver\")"), groupMenu);
+        juce::PopupMenu midiMenu;
+        midiMenu.addItem (900, txt ("Enviar sus notas por MIDI (a un teclado o sinte de verdad)"), true, (bool) ch.getProperty (ids::midiOut, false));
+        for (int c = 1; c <= 16; ++c)
+            midiMenu.addItem (910 + c, txt ("Canal MIDI ") + juce::String (c), true, (int) ch.getProperty (ids::midiChannel, 1) == c);
+        menu.addSubMenu (txt ("Salida MIDI"), midiMenu);
     }
     if (type != ChannelType::audio)
     {
@@ -1399,6 +1404,17 @@ void ChannelRack::showChannelMenu (int uid)
             ctx.project.beginTransaction();
             if (result == 700) ch.removeProperty (ids::colour, ctx.project.um());
             else               ch.setProperty (ids::colour, (juce::int64) palette[result - 710], ctx.project.um());
+            return;
+        }
+        if (result >= 900 && result <= 926)
+        {
+            ctx.project.beginTransaction();
+            if (result == 900) ch.setProperty (ids::midiOut, ! (bool) ch.getProperty (ids::midiOut, false), ctx.project.um());
+            else               ch.setProperty (ids::midiChannel, result - 910, ctx.project.um());
+            if (result == 900 && (bool) ch[ids::midiOut] && ! ctx.engine.hasMidiOutput())
+                juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle (txt ("Salida MIDI"))
+                                                  .withMessage (txt ("Elige el aparato en el menú ☰ > Salida MIDI para que las notas salgan."))
+                                                  .withButton ("OK"), nullptr);
             return;
         }
         if (result >= 800 && result < 900)

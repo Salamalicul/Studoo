@@ -206,7 +206,14 @@ namespace studoo::ids
     STUDOO_ID (ARRANGEMENT)
     STUDOO_ID (arrangement)       // playlist: nombre de la versión actual
     STUDOO_ID (chGroup)           // canal: grupo para el filtro del secuenciador
-    STUDOO_ID (stretchRatio)      // clip de audio: estirado a mano (2 = dura el doble, sin cambiar el tono)       // modo directo: los clips empiezan en el siguiente compás
+    STUDOO_ID (stretchRatio)      // clip de audio: estirado a mano (2 = dura el doble, sin cambiar el tono)
+    STUDOO_ID (granular)          // sampler: modo granular (texturas)
+    STUDOO_ID (grainSize)         // sampler granular: tamaño de cada grano (s)
+    STUDOO_ID (grainPos)          // sampler granular: de qué parte del sample salen (0..1)
+    STUDOO_ID (grainSpread)       // sampler granular: cuánto se reparten (0..1)
+    STUDOO_ID (grainDensity)      // sampler granular: cuántos a la vez (1..8)
+    STUDOO_ID (midiOut)           // canal: manda sus notas por MIDI a un aparato de fuera
+    STUDOO_ID (midiChannel)       // canal: canal MIDI (1..16)       // modo directo: los clips empiezan en el siguiente compás
 
 #undef STUDOO_ID
 }

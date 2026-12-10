@@ -62,7 +62,7 @@ std::shared_ptr<Snapshot> Snapshot::build (const juce::ValueTree& state)
                 c.zones.push_back (zone);
         }
 
-        c.synth.wave = juce::jlimit (0, 7, (int) ch.getProperty (ids::wave, 0));
+        c.synth.wave = juce::jlimit (0, 8, (int) ch.getProperty (ids::wave, 0));
         c.synth.timbre = num (ch, ids::timbre, 0.0f, 1.0f, 0.5f);
         c.synth.fmRatio = juce::jlimit (1, 8, (int) ch.getProperty (ids::fmRatio, 2));
         c.synth.attack = num (ch, ids::attack, 0.001f, 2.0f, 0.005f);
@@ -85,6 +85,13 @@ std::shared_ptr<Snapshot> Snapshot::build (const juce::ValueTree& state)
         c.sampler.cutoff = num (ch, ids::smpCutoff, 40.0f, 20000.0f, 20000.0f);
         c.sampler.resonance = num (ch, ids::smpReso, 0.0f, 1.0f, 0.1f);
         c.sampler.loop = (bool) ch.getProperty (ids::smpLoop, false);
+        c.sampler.granular = (bool) ch.getProperty (ids::granular, false);
+        c.sampler.grainSize = num (ch, ids::grainSize, 0.01f, 0.5f, 0.08f);
+        c.sampler.grainPos = num (ch, ids::grainPos, 0.0f, 1.0f, 0.3f);
+        c.sampler.grainSpread = num (ch, ids::grainSpread, 0.0f, 1.0f, 0.2f);
+        c.sampler.grainDensity = num (ch, ids::grainDensity, 1.0f, 8.0f, 4.0f);
+        c.midiOut = (bool) ch.getProperty (ids::midiOut, false);
+        c.midiChannel = juce::jlimit (1, 16, (int) ch.getProperty (ids::midiChannel, 1));
         c.synth.unison = juce::jlimit (1, 7, (int) ch.getProperty (ids::unison, 7));
         c.sampler.start = num (ch, ids::sampleStart, 0.0f, 0.99f, 0.0f);
         c.sampler.end = juce::jmax (c.sampler.start + 0.01f, num (ch, ids::sampleEnd, 0.01f, 1.0f, 1.0f));
