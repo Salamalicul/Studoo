@@ -1345,8 +1345,11 @@ namespace
         {
             setUsingNativeTitleBar (true);
             auto* editor = new PatcherEditor (c, o, effect);
-            editor->onOwnerGone = [this] { juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<PatcherWindow> (this)]
-                                                                            { if (safe != nullptr) safe->closeButtonPressed(); }); };
+            juce::Component::SafePointer<PatcherWindow> self (this);
+            editor->onOwnerGone = [self]
+            {
+                juce::MessageManager::callAsync ([self] { if (self != nullptr) self->closeButtonPressed(); });
+            };
             setContentOwned (editor, true);
             setResizable (true, false);
             setResizeLimits (820, 520, 4000, 3000);
