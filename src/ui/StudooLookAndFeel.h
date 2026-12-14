@@ -70,6 +70,7 @@ namespace studoo
             if (type == "808")    return purple;
             if (type == "plugin") return green;
             if (type == "audio")  return teal;
+            if (type == "patcher") return juce::Colour (0xffffd54f);
             return accent;
         }
 
@@ -78,6 +79,7 @@ namespace studoo
             if (type == "synth")  return "Sinte";
             if (type == "808")    return "808";
             if (type == "plugin") return "Plugin";
+            if (type == "patcher") return "Patcher";
             if (type == "audio")  return "Audio";
             return "Sampler";
         }

@@ -51,6 +51,8 @@ namespace studoo
     private:
         void setAt (juce::Point<float>);
         bool pitchMode() const { return modeBox.getSelectedId() == 2; }
+        bool shiftMode() const { return modeBox.getSelectedId() == 3; }
+        juce::Identifier which() const { return pitchMode() ? ids::stepPitch : shiftMode() ? ids::stepShift : ids::stepVel; }
         AppContext& ctx;
         ChannelRack& rack;
         StepGrid& grid;
@@ -111,7 +113,11 @@ namespace studoo
 
         AppContext& ctx;
         HelpButton helpButton;
-        juce::ComboBox patternBox, lengthBox, swingBox, pageBox;
+        juce::ComboBox patternBox, lengthBox, swingBox, pageBox, filterBox;
+        juce::String filter;                 // "" = todos; "type:synth"; "group:Batería"
+        bool passesFilter (const juce::ValueTree& channel) const;
+        juce::String computeStructureKey();
+        void refreshFilterBox();
         juce::TextButton patternMenuButton, addButton, exampleButton, clearButton, soundButton, graphButton, padsButton;
         std::unique_ptr<StepGraph> stepGraph;
         bool panelOpen = false; // modo móvil: panel del sonido abierto

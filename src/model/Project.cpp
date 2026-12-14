@@ -1,4 +1,5 @@
 #include "Project.h"
+#include "Patch.h"
 #include <set>
 
 namespace studoo
@@ -15,6 +16,7 @@ juce::String channelTypeToString (ChannelType t)
         case ChannelType::bass808: return "808";
         case ChannelType::plugin:  return "plugin";
         case ChannelType::audio:   return "audio";
+        case ChannelType::patcher: return "patcher";
     }
     return "sampler";
 }
@@ -25,6 +27,7 @@ ChannelType channelTypeFromString (const juce::String& s)
     if (s == "808")    return ChannelType::bass808;
     if (s == "plugin") return ChannelType::plugin;
     if (s == "audio")  return ChannelType::audio;
+    if (s == "patcher") return ChannelType::patcher;
     return ChannelType::sampler;
 }
 
@@ -63,6 +66,8 @@ AutomationTarget AutomationTarget::parse (const juce::String& s)
     else if (p == "sampleTune")  t.param = Param::sampleTune;
     else if (p == "sendLevel")   t.param = Param::sendLevel;
     else if (p == "bpm")         t.param = Param::bpm;
+    else if (p.startsWith ("macro") && p.length() == 6 && p.getLastCharacter() >= '1' && p.getLastCharacter() <= '8')
+        t.param = (Param) ((int) Param::macro1 + (p.getLastCharacter() - '1'));
     // El tempo solo existe para la canción, y la canción solo tiene tempo
     if ((t.kind == Kind::project) != (t.param == Param::bpm))
         t.param = Param::invalid;
@@ -98,6 +103,10 @@ juce::Identifier AutomationTarget::paramId (Param p)
         case Param::sendLevel:   return ids::sendLevel;
         case Param::bpm:         return ids::bpm;
         case Param::invalid:   break;
+        default:
+            if (isMacro (p))
+                return patch::macroId (macroIndex (p));
+            break;
     }
     return ids::volume;
 }
@@ -125,6 +134,10 @@ juce::String AutomationTarget::paramName (Param p)
         case Param::sendLevel:   return juce::String::fromUTF8 ("Envío");
         case Param::bpm:         return "Tempo (BPM)";
         case Param::invalid:   break;
+        default:
+            if (isMacro (p))
+                return "Rueda " + juce::String (macroIndex (p) + 1) + " (Patcher)";
+            break;
     }
     return {};
 }
@@ -235,7 +248,8 @@ void Project::ensureStructure()
     {
         const auto type = state.getChild (i).getType();
         const bool known = type == ids::CHANNELS || type == ids::PATTERNS || type == ids::PLAYLIST
-                        || type == ids::MIXER || type == ids::AUTOMATION || type == ids::MIDILINKS;
+                        || type == ids::MIXER || type == ids::AUTOMATION || type == ids::MIDILINKS
+                        || type == ids::MARKERS || type == ids::ARRANGEMENTS;
         if (! known || state.getChildWithName (type) != state.getChild (i))
             state.removeChild (i, nullptr);
     }
@@ -276,11 +290,40 @@ void Project::ensureStructure()
             }
         }
     };
-    keepOnly (channels(), ids::CHANNEL, true, { ids::ZONE });
+    keepOnly (channels(), ids::CHANNEL, true, { ids::ZONE, ids::PATCH });
+    // Patcher: como mucho un montaje por canal, y siempre válido
+    auto fixPatches = [] (juce::ValueTree owner)
+    {
+        bool first = true;
+        for (int k = 0; k < owner.getNumChildren(); ++k)
+        {
+            auto c = owner.getChild (k);
+            if (! c.hasType (ids::PATCH))
+                continue;
+            if (! first)
+            {
+                owner.removeChild (k--, nullptr);
+                continue;
+            }
+            first = false;
+            patch::sanitize (c);
+        }
+        for (int m = 0; m < patch::numMacros; ++m)
+            if (owner.hasProperty (patch::macroId (m)))
+            {
+                const float v = owner[patch::macroId (m)];
+                if (! std::isfinite (v) || v < 0.0f || v > 1.0f)
+                    owner.setProperty (patch::macroId (m), std::isfinite (v) ? juce::jlimit (0.0f, 1.0f, v) : 0.0f, nullptr);
+            }
+    };
+    for (auto ch : channels())
+        fixPatches (ch);
     keepOnly (patterns(), ids::PATTERN, true, { ids::STEPSET, ids::NOTE });
     keepOnly (playlist(), ids::CLIP, false, {});
     keepOnly (automation(), ids::LANE, false, { ids::POINT });
     keepOnly (state.getChildWithName (ids::MIDILINKS), ids::LINK, false, {});
+    keepOnly (state.getChildWithName (ids::MARKERS), ids::MARKER, false, {});
+    keepOnly (state.getChildWithName (ids::ARRANGEMENTS), ids::ARRANGEMENT, false, { ids::CLIP });
 
     // El mezclador: exactamente numMixerTracks pistas, en orden
     {
@@ -293,6 +336,14 @@ void Project::ensureStructure()
                 tracks[(size_t) index] = t.createCopy();
         }
         mix.removeAllChildren (nullptr);
+        for (auto& t : tracks)   // una pista solo puede llevar su patcher de efectos
+            if (t.isValid())
+            {
+                for (int k = t.getNumChildren(); --k >= 0;)
+                    if (! t.getChild (k).hasType (ids::PATCH))
+                        t.removeChild (k, nullptr);
+                fixPatches (t);
+            }
         for (int i = 0; i < numMixerTracks; ++i)
             mix.appendChild (tracks[(size_t) i].isValid() ? tracks[(size_t) i]
                                                           : createMixerTrack (i, i == 0 ? juce::String ("Master") : "Pista " + juce::String (i)),
@@ -655,6 +706,11 @@ juce::ValueTree Project::addChannel (ChannelType type, const juce::String& name,
         case ChannelType::audio:
             ch.setProperty (ids::sample, "", nullptr);
             break;
+        case ChannelType::patcher:
+            ch.appendChild (patch::makePreset (-1, false), nullptr);
+            for (int m = 0; m < patch::numMacros; ++m)
+                ch.setProperty (patch::macroId (m), 0.0f, nullptr);
+            break;
     }
 
     channels().appendChild (ch, &undoManager);
@@ -824,6 +880,42 @@ juce::ValueTree Project::add808Preset (const kits::Bass808Named& p)
     return ch;
 }
 
+juce::ValueTree Project::addPatcherChannel (int preset)
+{
+    const auto& all = patch::presets();
+    const auto name = juce::isPositiveAndBelow (preset, (int) all.size()) && ! all[(size_t) preset].effect
+                          ? juce::String::fromUTF8 (all[(size_t) preset].name) : juce::String ("Patcher");
+    const int track = findFreeMixerTrack();
+    auto ch = addChannel (ChannelType::patcher, name, track);
+    if (preset >= 0)
+        loadPatchPreset (ch, preset, false);
+    if (track > 0)
+        getMixerTrack (track).setProperty (ids::name, name.substring (0, 12), &undoManager);
+    return ch;
+}
+
+juce::ValueTree Project::getOrCreatePatch (juce::ValueTree owner, bool effect)
+{
+    auto p = owner.getChildWithName (ids::PATCH);
+    if (! p.isValid() && owner.isValid())
+    {
+        p = patch::makePreset (-1, effect);
+        owner.appendChild (p, &undoManager);
+    }
+    return p;
+}
+
+void Project::loadPatchPreset (juce::ValueTree owner, int preset, bool effect)
+{
+    auto p = getOrCreatePatch (owner, effect);
+    if (! p.isValid())
+        return;
+    p.copyPropertiesAndChildrenFrom (patch::makePreset (preset, effect), &undoManager);
+    const auto macros = patch::presetMacros (preset);
+    for (int m = 0; m < patch::numMacros; ++m)
+        owner.setProperty (patch::macroId (m), macros[(size_t) m], &undoManager);
+}
+
 int Project::getSelectedChannel()
 {
     return (int) state[ids::selectedChannel];
@@ -959,7 +1051,7 @@ int Project::parseStepValue (const juce::String& list, int step, const juce::Ide
             {
                 const auto token = list.substring (start, i).trim();
                 if (token.isEmpty()) return def;
-                return which == ids::stepVel ? juce::jlimit (0, 100, token.getIntValue()) : juce::jlimit (-24, 24, token.getIntValue());
+                return clampStepValue (which, token.getIntValue());
             }
             ++index;
             start = i + 1;
@@ -983,7 +1075,7 @@ void Project::setStepValue (juce::ValueTree pattern, int channelUid, int step, c
     auto values = juce::StringArray::fromTokens (set[which].toString(), ",", "");
     while (values.size() <= step)
         values.add (juce::String (stepValueDefault (which)));
-    value = which == ids::stepVel ? juce::jlimit (0, 100, value) : juce::jlimit (-24, 24, value);
+    value = clampStepValue (which, value);
     if (values[step].getIntValue() == value && values[step].isNotEmpty())
         return;
     values.set (step, juce::String (value));
@@ -1152,6 +1244,83 @@ juce::String Project::describeTarget (const AutomationTarget& t)
     {
         owner = "Canal " + findChannel (t.index)[ids::name].toString();
     }
+    if (AutomationTarget::isMacro (t.param))
+    {
+        // Las ruedas del Patcher llevan el nombre que les hayas puesto
+        auto o = t.kind == AutomationTarget::Kind::mixer ? getMixerTrack (t.index) : findChannel (t.index);
+        const auto name = o.getChildWithName (ids::PATCH)[patch::macroNameId (AutomationTarget::macroIndex (t.param))].toString();
+        if (name.isNotEmpty())
+            return owner + juce::String::fromUTF8 (" · ") + name;
+    }
     return owner + juce::String::fromUTF8 (" · ") + AutomationTarget::paramName (t.param);
+}
+
+// ----------------------------------------------------------------------------
+//  Versiones de la canción (arreglos)
+// ----------------------------------------------------------------------------
+juce::String Project::getArrangementName()
+{
+    const auto name = playlist()[ids::arrangement].toString();
+    return name.isNotEmpty() ? name : juce::String::fromUTF8 ("Principal");
+}
+
+juce::StringArray Project::getArrangementNames()
+{
+    juce::StringArray names { getArrangementName() };
+    for (auto a : state.getChildWithName (ids::ARRANGEMENTS))
+        names.addIfNotAlreadyThere (a[ids::name].toString());
+    return names;
+}
+
+void Project::switchArrangement (const juce::String& name)
+{
+    auto arrs = state.getOrCreateChildWithName (ids::ARRANGEMENTS, &undoManager);
+    auto target = arrs.getChildWithProperty (ids::name, name);
+    if (! target.isValid() || name == getArrangementName())
+        return;
+    // Guarda la versión actual con sus bloques
+    juce::ValueTree saved (ids::ARRANGEMENT);
+    saved.setProperty (ids::name, getArrangementName(), nullptr);
+    auto pl = playlist();
+    for (auto c : pl)
+        saved.appendChild (c.createCopy(), nullptr);
+    arrs.removeChild (target, &undoManager);
+    arrs.appendChild (saved, &undoManager);
+    // y pone la elegida
+    pl.removeAllChildren (&undoManager);
+    for (auto c : target)
+        pl.appendChild (c.createCopy(), &undoManager);
+    pl.setProperty (ids::arrangement, name, &undoManager);
+}
+
+void Project::addArrangement (const juce::String& name, bool copyCurrent)
+{
+    auto clean = name.trim().substring (0, 30);
+    if (clean.isEmpty() || getArrangementNames().contains (clean))
+        return;
+    auto arrs = state.getOrCreateChildWithName (ids::ARRANGEMENTS, &undoManager);
+    juce::ValueTree a (ids::ARRANGEMENT);
+    a.setProperty (ids::name, clean, nullptr);
+    if (copyCurrent)
+        for (auto c : playlist())
+            a.appendChild (c.createCopy(), nullptr);
+    arrs.appendChild (a, &undoManager);
+    switchArrangement (clean);
+}
+
+void Project::renameArrangement (const juce::String& newName)
+{
+    auto clean = newName.trim().substring (0, 30);
+    if (clean.isEmpty() || getArrangementNames().contains (clean))
+        return;
+    playlist().setProperty (ids::arrangement, clean, &undoManager);
+}
+
+void Project::deleteArrangement (const juce::String& name)
+{
+    auto arrs = state.getChildWithName (ids::ARRANGEMENTS);
+    auto a = arrs.getChildWithProperty (ids::name, name);
+    if (a.isValid() && name != getArrangementName())
+        arrs.removeChild (a, &undoManager);
 }
 }

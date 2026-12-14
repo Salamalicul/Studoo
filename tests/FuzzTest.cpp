@@ -12,6 +12,7 @@
 #include "model/Templates.h"
 #include "model/Project.h"
 #include "model/MidiIO.h"
+#include "model/Patch.h"
 
 #include <iostream>
 
@@ -91,6 +92,18 @@ namespace
             }
         }
 
+        // Patcher: un canal con cajas y cables y un patcher de efectos en una pista
+        if (rng.nextBool())
+        {
+            const auto& presets = patch::presets();
+            auto ch = p.addPatcherChannel (rng.nextInt ((int) presets.size() + 1) - 1);
+            for (int i = 0; i < 4; ++i)
+                p.addNote (p.getCurrentPattern(), ch[ids::uid], rng.nextInt (16), 1 + rng.nextInt (8), 36 + rng.nextInt (48));
+            auto track = p.getMixerTrack (1 + rng.nextInt (numMixerTracks - 1));
+            p.loadPatchPreset (track, rng.nextInt ((int) presets.size()), true);
+            track.setProperty (ids::patchOn, true, nullptr);
+        }
+
         auto tree = p.getState().createCopy();
 
         static const juce::Identifier props[] = {
@@ -114,7 +127,13 @@ namespace
             ids::noteMod, ids::slide, ids::ghostNotes, ids::layers, juce::Identifier ("pluginDesc9"), juce::Identifier ("tgroup3"),
             juce::Identifier ("tfold2"), juce::Identifier ("tname1"),
             ids::shape, ids::lfoShape, ids::lfoSteps, ids::lfoDepth, ids::smpAttack, ids::smpDecay, ids::smpSustain, ids::smpRelease,
-            ids::smpCutoff, ids::smpReso, ids::smpLoop, ids::unison };
+            ids::smpCutoff, ids::smpReso, ids::smpLoop, ids::unison,
+            ids::bitcrush, ids::deEss, ids::tape, ids::envFilter, ids::roomType, ids::roomMix, ids::stepShift, ids::arrangement,
+            ids::chGroup, ids::stretchRatio, ids::granular, ids::grainSize, ids::grainPos, ids::grainSpread, ids::grainDensity,
+            ids::midiOut, ids::midiChannel,
+            ids::nid, ids::px, ids::py, ids::src, ids::srcPort, ids::dst, ids::dstPort, ids::amount, ids::patchOn,
+            juce::Identifier ("p0"), juce::Identifier ("p1"), juce::Identifier ("p3"), juce::Identifier ("p9"),
+            juce::Identifier ("macro1"), juce::Identifier ("macro8"), juce::Identifier ("macroName2") };
 
         // Recorre todo el árbol y cambia, borra o duplica cosas al azar
         std::function<void (juce::ValueTree)> mutate = [&] (juce::ValueTree t)
@@ -142,7 +161,8 @@ namespace
         {
             static const juce::Identifier types[] = { ids::CHANNEL, ids::PATTERN, ids::NOTE, ids::STEPSET, ids::CLIP,
                                                       ids::TRACK, ids::LANE, ids::POINT, ids::CHANNELS, ids::MIXER, ids::ZONE,
-                                                      ids::MARKERS, ids::MARKER };
+                                                      ids::MARKERS, ids::MARKER, ids::ARRANGEMENTS, ids::ARRANGEMENT,
+                                                      ids::PATCH, ids::PNODE, ids::CABLE };
             for (int i = 0; i < 5; ++i)
             {
                 juce::ValueTree n (types[rng.nextInt ((int) std::size (types))]);

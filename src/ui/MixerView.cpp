@@ -235,7 +235,7 @@ void MixerStrip::paint (juce::Graphics& g)
         for (auto ch : ctx.project.channels())
             if ((int) ch[ids::mixer] == index)
             {
-                trackColour = Colours::forChannelType (ch[ids::type].toString());
+                trackColour = channelColour (ch);
                 used = true;
                 break;
             }

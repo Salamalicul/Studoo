@@ -192,7 +192,42 @@ namespace studoo::ids
     STUDOO_ID (smpCutoff)         // sampler: filtro (Hz)
     STUDOO_ID (smpReso)           // sampler: resonancia 0..1
     STUDOO_ID (smpLoop)           // sampler: repetir el sample mientras mantienes la nota
-    STUDOO_ID (unison)            // sinte supersaw: número de voces (1..7)       // modo directo: los clips empiezan en el siguiente compás
+    STUDOO_ID (unison)            // sinte supersaw: número de voces (1..7)
+
+    // Studoo 2.4
+    STUDOO_ID (bitcrush)          // pista: bitcrusher 0..1
+    STUDOO_ID (deEss)             // pista: de-esser 0..1
+    STUDOO_ID (tape)              // pista: saturación de cinta 0..1
+    STUDOO_ID (envFilter)         // pista: filtro con envolvente (auto-wah) 0..1
+    STUDOO_ID (roomType)          // pista: reverb de sala real (0 apagada, 1 estudio, 2 sala, 3 pasillo, 4 iglesia)
+    STUDOO_ID (roomMix)           // pista: mezcla de la reverb de sala 0..1
+    STUDOO_ID (stepShift)         // pasos: mover cada paso un poco antes o después (-50..50 % de un paso)
+    STUDOO_ID (ARRANGEMENTS)      // otras versiones de la canción (arreglos)
+    STUDOO_ID (ARRANGEMENT)
+    STUDOO_ID (arrangement)       // playlist: nombre de la versión actual
+    STUDOO_ID (chGroup)           // canal: grupo para el filtro del secuenciador
+    STUDOO_ID (stretchRatio)      // clip de audio: estirado a mano (2 = dura el doble, sin cambiar el tono)
+    STUDOO_ID (granular)          // sampler: modo granular (texturas)
+    STUDOO_ID (grainSize)         // sampler granular: tamaño de cada grano (s)
+    STUDOO_ID (grainPos)          // sampler granular: de qué parte del sample salen (0..1)
+    STUDOO_ID (grainSpread)       // sampler granular: cuánto se reparten (0..1)
+    STUDOO_ID (grainDensity)      // sampler granular: cuántos a la vez (1..8)
+    STUDOO_ID (midiOut)           // canal: manda sus notas por MIDI a un aparato de fuera
+    STUDOO_ID (midiChannel)       // canal: canal MIDI (1..16)       // modo directo: los clips empiezan en el siguiente compás
+
+    // Studoo 2.4: Patcher (cajas unidas con cables)
+    STUDOO_ID (PATCH)             // canal patcher / pista: el montaje de cajas y cables
+    STUDOO_ID (PNODE)             // una caja (instrumento, efecto, control...)
+    STUDOO_ID (CABLE)             // un cable entre dos cajas
+    STUDOO_ID (nid)               // caja: número (único dentro de su montaje)
+    STUDOO_ID (px)                // caja: posición en la pizarra
+    STUDOO_ID (py)
+    STUDOO_ID (src)               // cable: caja de la que sale
+    STUDOO_ID (srcPort)           // cable: salida de esa caja
+    STUDOO_ID (dst)               // cable: caja a la que llega
+    STUDOO_ID (dstPort)           // cable: entrada (100 + n = mueve la rueda n de la caja)
+    STUDOO_ID (amount)            // cable: volumen (sonido) o cuánto mueve (control)
+    STUDOO_ID (patchOn)           // pista: el patcher de efectos está encendido
 
 #undef STUDOO_ID
 }

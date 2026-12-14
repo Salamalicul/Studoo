@@ -368,6 +368,18 @@ void AutomationView::showNewLaneMenu()
         for (auto p : { P::volume, P::pan, P::reverbMix, P::delayMix, P::eqLow, P::eqMid, P::eqHigh,
                         P::trackFilter, P::distortion, P::chorusMix, P::sendLevel })
             add (sub, AutomationTarget::Kind::mixer, track, p);
+        // Ruedas del patcher de efectos (si la pista lo tiene)
+        if (auto pt = ctx.project.getMixerTrack (track).getChildWithName (ids::PATCH); pt.isValid())
+            for (int m = 0; m < 8; ++m)
+            {
+                const auto name = pt[juce::Identifier ("macroName" + juce::String (m + 1))].toString();
+                AutomationTarget t;
+                t.kind = AutomationTarget::Kind::mixer;
+                t.index = track;
+                t.param = (P) ((int) P::macro1 + m);
+                targets.push_back (t);
+                sub.addItem ((int) targets.size(), txt ("Patcher: ") + (name.isNotEmpty() ? name : "Rueda " + juce::String (m + 1)));
+            }
         const auto name = track == 0 ? juce::String ("Master")
                                      : "Pista " + juce::String (track) + " (" + ctx.project.getMixerTrack (track)[ids::name].toString() + ")";
         menu.addSubMenu (name, sub);
@@ -387,6 +399,20 @@ void AutomationView::showNewLaneMenu()
             add (sub, AutomationTarget::Kind::channel, ch[ids::uid], P::drive);
         else if (type == "sampler")
             add (sub, AutomationTarget::Kind::channel, ch[ids::uid], P::sampleTune);
+        else if (type == "patcher")
+        {
+            const auto pt = ch.getChildWithName (ids::PATCH);
+            for (int m = 0; m < 8; ++m)
+            {
+                const auto name = pt[juce::Identifier ("macroName" + juce::String (m + 1))].toString();
+                AutomationTarget t;
+                t.kind = AutomationTarget::Kind::channel;
+                t.index = ch[ids::uid];
+                t.param = (P) ((int) P::macro1 + m);
+                targets.push_back (t);
+                sub.addItem ((int) targets.size(), name.isNotEmpty() ? name : "Rueda " + juce::String (m + 1));
+            }
+        }
         menu.addSubMenu (ch[ids::name].toString(), sub);
     }
 

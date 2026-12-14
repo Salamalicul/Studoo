@@ -377,6 +377,17 @@ const std::vector<SynthPreset>& synthPresets()
         { "3 osciladores: bajo", "Bajo gordo con sierra, cuadrada y sub",     7, 0.003f, 0.3f,  0.8f,  0.1f,  1200.0f,  0.3f,  6.0f,  36 },
         { "3 osciladores: lead", "Melodía clásica con mucho cuerpo",          7, 0.005f, 0.25f, 0.8f,  0.2f,  7000.0f,  0.25f, 9.0f,  72 },
         { "3 osciladores: pad",  "Fondo grueso y cálido",                     7, 0.5f,   1.0f,  0.8f,  1.2f,  2500.0f,  0.1f,  12.0f, 60 },
+        // Instrumentos de verdad (hechos con síntesis: no ocupan espacio)
+        { "Guitarra acústica",   "Cuerdas pellizcadas, para acordes y melodías", 8, 0.001f, 1.5f, 0.0f, 0.5f, 9000.0f, 0.0f, 0.0f, 60, 0.55f },
+        { "Guitarra eléctrica limpia", "Brillante, para riffs y arpegios",    8, 0.001f, 2.2f,  0.0f,  0.6f,  6000.0f,  0.2f,  0.0f,  60, 0.8f },
+        { "Arpa",                "Suave y mágica, notas que brillan",         8, 0.001f, 2.5f,  0.0f,  1.2f,  12000.0f, 0.0f,  0.0f,  72, 0.35f },
+        { "Bajo eléctrico",      "Bajo de banda, redondo y con golpe",        8, 0.001f, 1.2f,  0.0f,  0.2f,  2500.0f,  0.1f,  0.0f,  36, 0.3f },
+        { "Pizzicato",           "Cuerdas de violín pellizcadas",             8, 0.001f, 0.35f, 0.0f,  0.2f,  7000.0f,  0.0f,  0.0f,  72, 0.7f },
+        { "Piano acústico",      "Piano de cola (aproximado), para acordes",  4, 0.002f, 1.8f,  0.08f, 0.8f,  9000.0f,  0.0f,  2.0f,  60, 0.22f, 1 },
+        { "Cuerdas de orquesta", "Violines que entran despacio",              6, 0.45f,  1.0f,  0.85f, 1.2f,  4200.0f,  0.05f, 5.0f,  60 },
+        { "Flauta",              "Suave y con aire",                          2, 0.07f,  0.3f,  0.9f,  0.15f, 6000.0f,  0.0f,  3.0f,  72 },
+        { "Clarinete",           "Madera hueca y cálida",                     1, 0.04f,  0.3f,  0.85f, 0.12f, 1900.0f,  0.2f,  2.0f,  60 },
+        { "Violonchelo",         "Cuerda grave y expresiva",                  0, 0.15f,  0.5f,  0.85f, 0.4f,  1500.0f,  0.15f, 4.0f,  48 },
     };
     return list;
 }

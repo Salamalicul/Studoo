@@ -1635,7 +1635,7 @@ En el **Piano roll**: Herramientas → **Acordes por grados**. Eliges una progre
 ## Sonidos nuevos
 - En el Sintetizador, las ondas **Supersaw** (7 sierras a la vez: el sonido de la música electrónica) y **3 osciladores** (sierra, cuadrada y un sub grave).
 - **Sinte de batería** (+ Añadir): crea tu propio bombo, caja o hi-hat girando ruedas y añádelo como canal.
-- En el **Sampler**, el botón **Envolvente y filtro**: que el sample entre suave, se oscurezca o se repita en **bucle** mientras mantienes la nota.
+- En el **Sampler**, el botón **Envolvente y granular**: que el sample entre suave, se oscurezca o se repita en **bucle** mientras mantienes la nota.
 - 4 kits nuevos: **Drum & Bass**, **Hyperpop**, **Rock** y **Tech house**, cada uno con su base.
 
 ## Automatización
@@ -1659,5 +1659,74 @@ Ctrl + clic (o Ctrl + arrastrar) para elegir **varios bloques**. Muévelos junto
 [ir:pianoroll|Ir al Piano roll]
 
 ? Escribe la progresión VI – IV – I – V con el sonido "Supersaw trance", ponle rasgueo y crea un bombo con el sinte de batería.)TXT" },
+
+    // =========================================================================
+    { "Nivel 9 · Producción avanzada", "Afinar voces y dar color a la mezcla", "9 min",
+      "como afinar una voz nota a nota de-esser saturacion de cinta",
+R"TXT(Esta lección es para cuando ya grabas voces y quieres que suenen como en un disco.
+
+[anim:grabar|Grabas, afinas, limpias y le das color]
+
+## Afinar la voz nota a nota
+Clic derecho en tu grabación (en la Playlist) → Editar el audio → **Editar el tono nota a nota**.
+- Studoo dibuja cada nota que cantaste como un bloque. **Verde** = afinada; **naranja** = desafinada.
+- Arrastra un bloque arriba o abajo para cambiar la nota. Doble clic: afinarla. **Afinar todo**: todas a la vez.
+- La línea blanca es cómo cantaste de verdad (con tu vibrato).
+
+> A diferencia del autotune, aquí solo se cambian las notas que tú quieres. Suena mucho más natural.
+
+## Limpiar la voz
+- **De-esser** (FX+): quita las "eses" que pitan (ssss).
+- **Pinchar** (menú → Grabar): marca la zona con **Bucle** y solo se graba ahí. Ideal para repetir solo una frase.
+
+## Dar color
+- **Cinta**: el sonido cálido de los estudios antiguos. Un poco en el Master queda genial.
+- **Bitcrusher**: sonido "roto", de videojuego. Para efectos y hyperpop.
+- **Auto-wah**: el filtro se abre con cada golpe. Pruébalo en un bajo.
+- **Reverb de sala real**: elige estudio, sala, pasillo o iglesia. Suena como si estuvieras allí.
+
+## Más trucos
+- **Estirar**: Mayús + arrastrar el borde derecho de un trozo de audio. Dura más sin cambiar el tono.
+- **Fundidos**: arrastra los cuadraditos de arriba de cada trozo de audio.
+- **Mover pasos** (Editor de pasos → Mover): un golpe un poco tarde da "groove".
+- **Versiones de la canción** (Playlist → Versión): la normal, un remix, una versión corta... en el mismo proyecto.
+- **Colores y grupos de canales**: clic derecho en un canal. Arriba, "Ver" muestra solo un grupo.
+- **Sampler granular**: convierte cualquier sonido en una textura.
+- **Cuerda pulsada**: guitarras, arpas y bajos de verdad, en el Sintetizador.
+- **Salida MIDI**: tus notas pueden sonar en un teclado o sinte de verdad.
+
+[ir:playlist|Ir a la Playlist]
+
+? Graba una frase, ábrela en "Editar el tono nota a nota", pulsa Afinar todo y compara. Luego ponle De-esser y la sala "Estudio".)TXT" },
+    { "Nivel 9 · Producción avanzada", "El Patcher: crea tus propios instrumentos y efectos", "10 min",
+      "que es un patcher modular cables lfo sintesis modular explicado",
+R"TXT(El **Patcher** es una pizarra donde unes **cajas con cables**, como los aparatos de un estudio de verdad. Así inventas instrumentos y efectos que no existen.
+
+[anim:ruta|El sonido viaja por los cables de una caja a otra]
+
+## Crear uno
+- **Secuenciador → Añadir → Patcher (cajas y cables)**. Empieza con un montaje ya preparado (por ejemplo **Pad que respira**) y míralo por dentro.
+- Para tus efectos: **Mezclador → FX+ → Abrir el Patcher**. El sonido de la pista entra por "Sonido de la pista" y sale por "Salida".
+
+## Los tres cables
+- **Turquesa = sonido.** De un instrumento o un efecto a otro efecto, a un mezclador o a la Salida.
+- **Morado = notas.** De "Notas" a un instrumento. Por el camino puedes poner un **Arpegiador**, un **Acorde**, **Transponer** o una **Zona del teclado**.
+- **Amarillo = control.** De un **LFO**, una **Envolvente**, una **Secuencia de pasos** o una **Rueda de la superficie** al **rombo amarillo de debajo** de otra caja. Eliges qué rueda mueve y cuánto.
+
+> Arrastra desde un círculo de la derecha (salida) hasta un círculo de la izquierda (entrada). Clic derecho en un cable para quitarlo o cambiar cuánto pasa.
+
+## Ideas para probar
+- **Wobble**: un LFO a 1/8 que mueve el Corte de un filtro.
+- **Puerta rítmica**: una Secuencia de pasos que mueve el Volumen.
+- **Capas**: Notas → 808 y Notas → Transponer (+12) → Sinte, y los dos a un Mezclador.
+- **Teclado dividido**: dos Zonas del teclado, un instrumento abajo y otro arriba.
+- **Auto-wah**: un Seguidor de volumen que mueve el Corte de un filtro.
+
+## La superficie
+Abajo hay **8 ruedas**. Pon una caja **Rueda de la superficie** y únela a lo que quieras. Esas ruedas salen en el canal, se pueden **automatizar** y conectar a un **control MIDI**. Ponles nombre con **Nombres...**
+
+[ir:secuenciador|Ir al Secuenciador]
+
+? Añade el Patcher "Sinte sencillo". Pon un LFO y únelo al Corte de un Filtro entre el Sinte y la Salida. Pulsa Probar.)TXT" },
     };
 }

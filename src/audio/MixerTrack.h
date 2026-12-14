@@ -4,13 +4,15 @@
 //
 //     Puerta -> Autotune -> EQ paramétrico -> EQ (graves/medios/agudos) -> Filtro
 //        -> Distorsión -> Compresor -> Transitorios -> Multibanda -> Chorus
-//        -> Flanger/Phaser -> Ritmo -> Delay -> Reverb -> Plugins (hasta 10)
+//        -> Flanger/Phaser -> Ritmo -> Delay -> Reverb -> Sala real -> Patcher de efectos
+//        -> Plugins (hasta 10)
 //        -> Ancho estéreo -> Volumen y panorama -> Limitador -> Medidor
 // ============================================================================
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
 #include "Snapshot.h"
 #include "TrackFx.h"
+#include "Patcher.h"
 
 namespace studoo
 {
@@ -28,6 +30,10 @@ namespace studoo
         void setPlugin (juce::AudioPluginInstance* p, int slot = 0) { if (juce::isPositiveAndBelow (slot, numFxSlots)) plugins[(size_t) slot] = p; }
         void ensureDelay();   // reserva la memoria del eco (hilo principal, con el candado del motor)
         void ensureRhythm() { rhythm.ensureMemory(); }
+        void setRoom (int type) { room.setRoom (type); }   // hilo principal (reverb de sala real)
+        // Patcher de efectos: hilo principal, con el candado del motor (nullptr = apagado)
+        void setPatch (const std::shared_ptr<const PatchDesc>& desc);
+        const PatchGraph* getPatch() const { return patchFx.get(); }
         // Vocoder: el motor le pasa la pista de la voz antes de process()
         void applyVocoder (const juce::AudioBuffer<float>& voice, int n, float mix) { vocoder.process (buffer, voice, n, mix); }
         // Dónde va la canción (para el efecto de ritmo), antes de process()
@@ -82,6 +88,10 @@ namespace studoo
         TransientShaper transient;
         MultibandComp multiband;
         Vocoder vocoder;
+        ColourFx colourFx;
+        RoomReverb room;
+        std::unique_ptr<PatchGraph> patchFx;
+        int maxBlock = 512;
         double transportPos = 0.0, transportStep = 0.0;
         bool transportPlaying = false;   // cuánto lleva la pista en silencio (para no gastar CPU)
         std::array<std::atomic<float>, 2> peak { 0.0f, 0.0f };

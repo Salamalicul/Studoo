@@ -26,6 +26,50 @@ namespace
     }
 }
 
+std::shared_ptr<const PatchDesc> PatchDesc::fromTree (const juce::ValueTree& tree)
+{
+    if (! tree.isValid())
+        return {};
+    auto d = std::make_shared<PatchDesc>();
+    // Mismas reglas que patch::sanitize, por si el árbol aún no ha pasado por ahí
+    std::map<int, int> kindOf;
+    for (const auto& c : tree)
+    {
+        if (! c.hasType (ids::PNODE) || (int) d->nodes.size() >= patch::maxNodes)
+            continue;
+        Node n;
+        n.id = c[ids::nid];
+        n.kind = patch::kindIndex (c[ids::kind].toString());
+        if (n.kind < 0 || n.id <= 0 || kindOf.count (n.id) > 0)
+            continue;
+        const auto& def = patch::kinds()[(size_t) n.kind];
+        for (size_t p = 0; p < def.params.size(); ++p)
+            n.params[p] = patch::clampParam (def.params[p], (float) (double) c.getProperty (patch::paramId ((int) p), def.params[p].def));
+        kindOf[n.id] = n.kind;
+        d->nodes.push_back (n);
+    }
+    for (const auto& c : tree)
+    {
+        if (! c.hasType (ids::CABLE) || (int) d->cables.size() >= patch::maxCables)
+            continue;
+        Cable k;
+        k.src = c[ids::src]; k.srcPort = c[ids::srcPort];
+        k.dst = c[ids::dst]; k.dstPort = c[ids::dstPort];
+        auto s = kindOf.find (k.src), t = kindOf.find (k.dst);
+        if (s == kindOf.end() || t == kindOf.end() || k.src == k.dst)
+            continue;
+        const auto type = patch::outputType (patch::kinds()[(size_t) s->second], k.srcPort);
+        if (type == patch::PortType::none || type != patch::inputType (patch::kinds()[(size_t) t->second], k.dstPort))
+            continue;
+        const float lo = type == patch::PortType::control ? -1.0f : 0.0f, hi = type == patch::PortType::control ? 1.0f : 2.0f;
+        k.amount = type == patch::PortType::midi ? 1.0f : num (c, ids::amount, lo, hi, patch::defaultAmount (type));
+        d->cables.push_back (k);
+    }
+    for (auto& n : d->nodes)  d->key << n.id << ":" << n.kind << ";";
+    for (auto& k : d->cables) d->key << k.src << "." << k.srcPort << ">" << k.dst << "." << k.dstPort << ";";
+    return d;
+}
+
 std::shared_ptr<Snapshot> Snapshot::build (const juce::ValueTree& state)
 {
     auto snap = std::make_shared<Snapshot>();
@@ -62,7 +106,7 @@ std::shared_ptr<Snapshot> Snapshot::build (const juce::ValueTree& state)
                 c.zones.push_back (zone);
         }
 
-        c.synth.wave = juce::jlimit (0, 7, (int) ch.getProperty (ids::wave, 0));
+        c.synth.wave = juce::jlimit (0, 8, (int) ch.getProperty (ids::wave, 0));
         c.synth.timbre = num (ch, ids::timbre, 0.0f, 1.0f, 0.5f);
         c.synth.fmRatio = juce::jlimit (1, 8, (int) ch.getProperty (ids::fmRatio, 2));
         c.synth.attack = num (ch, ids::attack, 0.001f, 2.0f, 0.005f);
@@ -85,6 +129,13 @@ std::shared_ptr<Snapshot> Snapshot::build (const juce::ValueTree& state)
         c.sampler.cutoff = num (ch, ids::smpCutoff, 40.0f, 20000.0f, 20000.0f);
         c.sampler.resonance = num (ch, ids::smpReso, 0.0f, 1.0f, 0.1f);
         c.sampler.loop = (bool) ch.getProperty (ids::smpLoop, false);
+        c.sampler.granular = (bool) ch.getProperty (ids::granular, false);
+        c.sampler.grainSize = num (ch, ids::grainSize, 0.01f, 0.5f, 0.08f);
+        c.sampler.grainPos = num (ch, ids::grainPos, 0.0f, 1.0f, 0.3f);
+        c.sampler.grainSpread = num (ch, ids::grainSpread, 0.0f, 1.0f, 0.2f);
+        c.sampler.grainDensity = num (ch, ids::grainDensity, 1.0f, 8.0f, 4.0f);
+        c.midiOut = (bool) ch.getProperty (ids::midiOut, false);
+        c.midiChannel = juce::jlimit (1, 16, (int) ch.getProperty (ids::midiChannel, 1));
         c.synth.unison = juce::jlimit (1, 7, (int) ch.getProperty (ids::unison, 7));
         c.sampler.start = num (ch, ids::sampleStart, 0.0f, 0.99f, 0.0f);
         c.sampler.end = juce::jmax (c.sampler.start + 0.01f, num (ch, ids::sampleEnd, 0.01f, 1.0f, 1.0f));
@@ -113,6 +164,13 @@ std::shared_ptr<Snapshot> Snapshot::build (const juce::ValueTree& state)
         c.bass.decay = num (ch, ids::decay, 0.1f, 4.0f, 1.5f);
         c.bass.glide = num (ch, ids::glide, 0.0f, 0.5f, 0.08f);
         c.bass.drive = num (ch, ids::drive, 0.0f, 1.0f, 0.3f);
+
+        if (c.type == ChannelType::patcher)
+        {
+            c.patchDesc = PatchDesc::fromTree (ch.getChildWithName (ids::PATCH));
+            for (int m = 0; m < patch::numMacros; ++m)
+                c.patchMacros[(size_t) m] = num (ch, patch::macroId (m), 0.0f, 1.0f, 0.0f);
+        }
 
         channelIndexByUid[c.uid] = (int) snap->channels.size();
         snap->channels.push_back (c);
@@ -173,6 +231,7 @@ std::shared_ptr<Snapshot> Snapshot::build (const juce::ValueTree& state)
                 const auto data = item[ids::data].toString();
                 const auto vels = juce::StringArray::fromTokens (item[ids::stepVel].toString(), ",", "");
                 const auto pitches = juce::StringArray::fromTokens (item[ids::stepPitch].toString(), ",", "");
+                const auto shifts = juce::StringArray::fromTokens (item[ids::stepShift].toString(), ",", "");
                 const double stepLength = ch.type == ChannelType::bass808 ? 4.0 : 1.0;
                 for (int s = 0; s < juce::jmin (data.length(), (int) ps.length); ++s)
                     if (data[s] == '1')
@@ -180,8 +239,10 @@ std::shared_ptr<Snapshot> Snapshot::build (const juce::ValueTree& state)
                         // Editor de pasos: fuerza y tono de cada golpe (con valores seguros)
                         const float vel = s < vels.size() && vels[s].isNotEmpty() ? juce::jlimit (0, 100, vels[s].getIntValue()) / 100.0f : 0.85f;
                         const int pitch = juce::jlimit (0, 127, ch.root + (s < pitches.size() ? juce::jlimit (-24, 24, pitches[s].getIntValue()) : 0));
+                        // Microtiempo: el paso puede ir un poquito antes o después
+                        const double shift = s < shifts.size() ? juce::jlimit (-50, 50, shifts[s].getIntValue()) / 100.0 : 0.0;
                         if (vel > 0.0f)
-                            notes.push_back ({ (double) s, stepLength, pitch, vel });
+                            notes.push_back ({ juce::jmax (0.0, (double) s + shift), stepLength, pitch, vel });
                     }
             }
             else if (item.hasType (ids::NOTE))
@@ -236,6 +297,7 @@ std::shared_ptr<Snapshot> Snapshot::build (const juce::ValueTree& state)
         if ((bool) c.getProperty (ids::stretch, false))
             cs.timeRatio = juce::jlimit (0.25, 4.0, (double) snap->bpm / (double) num (c, ids::recordBpm, 40.0f, 250.0f, snap->bpm));
         cs.pitchRatio = std::pow (2.0, (double) juce::roundToInt (num (c, ids::clipPitch, -12.0f, 12.0f, 0.0f)) / 12.0);
+        cs.timeRatio /= num (c, ids::stretchRatio, 0.25f, 4.0f, 1.0f);   // estirado a mano
         cs.fadeIn = juce::jmin (cs.length * 0.5, pos (c[ids::fadeIn], maxSong));
         cs.fadeOut = juce::jmin (cs.length * 0.5, pos (c[ids::fadeOut], maxSong));
 
@@ -318,6 +380,19 @@ std::shared_ptr<Snapshot> Snapshot::build (const juce::ValueTree& state)
         m.transAttack = num (t, ids::transAttack, -1.0f, 1.0f, 0.0f);
         m.transSustain = num (t, ids::transSustain, -1.0f, 1.0f, 0.0f);
         m.multiband = num (t, ids::multiband, 0.0f, 1.0f, 0.0f);
+        m.bitcrush = num (t, ids::bitcrush, 0.0f, 1.0f, 0.0f);
+        m.deEss = num (t, ids::deEss, 0.0f, 1.0f, 0.0f);
+        m.tape = num (t, ids::tape, 0.0f, 1.0f, 0.0f);
+        m.envFilter = num (t, ids::envFilter, 0.0f, 1.0f, 0.0f);
+        m.roomType = juce::jlimit (0, 4, (int) t.getProperty (ids::roomType, 0));
+        m.roomMix = num (t, ids::roomMix, 0.0f, 1.0f, 0.3f);
+        m.patchOn = (bool) t[ids::patchOn] && t.getChildWithName (ids::PATCH).isValid();
+        if (m.patchOn)
+        {
+            snap->trackPatches[(size_t) i] = PatchDesc::fromTree (t.getChildWithName (ids::PATCH));
+            for (int k = 0; k < patch::numMacros; ++k)
+                m.patchMacros[(size_t) k] = num (t, patch::macroId (k), 0.0f, 1.0f, 0.0f);
+        }
         {
             const int src = (int) t.getProperty (ids::vocoderSource, 0);
             m.vocoderSource = (i > 0 && src > 0 && src < numMixerTracks && src != i) ? src : 0;

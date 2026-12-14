@@ -566,4 +566,210 @@ void widenStereo (juce::AudioBuffer<float>& b, int n, float width)
         r[i] = (mid - side) * norm;
     }
 }
+
+// ============================================================================
+//  Color: bitcrusher, de-esser, cinta y filtro con envolvente
+// ============================================================================
+void ColourFx::prepare (double sampleRate)
+{
+    sr = sampleRate;
+    const auto c = juce::dsp::IIR::Coefficients<float>::makeHighPass (sampleRate, juce::jmin (5500.0, sampleRate * 0.4), 0.7);
+    for (auto& f : essFilter) f.coefficients = new juce::dsp::IIR::Coefficients<float> (*c);
+    juce::dsp::ProcessSpec spec { sampleRate, 512, 2 };
+    wah.prepare (spec);
+    wah.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
+    wah.setResonance (2.5f);
+    reset();
+}
+
+void ColourFx::reset()
+{
+    held = {};
+    holdCount = 0;
+    for (auto& f : essFilter) f.reset();
+    essEnv = 0.0f;
+    tapeLp = {};
+    wah.reset();
+    wahEnv = 0.0f;
+}
+
+void ColourFx::process (juce::AudioBuffer<float>& b, int n, const TrackParams& p)
+{
+    float* l = b.getWritePointer (0);
+    float* r = b.getWritePointer (1);
+
+    // --- De-esser: si los agudos de 5,5 kHz o más ("ssss") suben mucho, se bajan solo ellos ---
+    if (p.deEss > 0.01f)
+    {
+        const float threshold = juce::Decibels::decibelsToGain (-18.0f - 22.0f * p.deEss);
+        const float att = (float) std::exp (-1.0 / (0.001 * sr)), rel = (float) std::exp (-1.0 / (0.06 * sr));
+        for (int i = 0; i < n; ++i)
+        {
+            const float hl = essFilter[0].processSample (l[i]), hr = essFilter[1].processSample (r[i]);
+            const float level = juce::jmax (std::abs (hl), std::abs (hr));
+            essEnv = level + (essEnv - level) * (level > essEnv ? att : rel);
+            if (essEnv > threshold)
+            {
+                const float g = 1.0f - (1.0f - threshold / essEnv) * juce::jmin (1.0f, 0.4f + p.deEss);
+                l[i] -= hl * (1.0f - g);
+                r[i] -= hr * (1.0f - g);
+            }
+        }
+    }
+
+    // --- Filtro con envolvente (auto-wah): cuanto más fuerte suena, más se abre -------------------
+    if (p.envFilter > 0.01f)
+    {
+        const float att = (float) std::exp (-1.0 / (0.003 * sr)), rel = (float) std::exp (-1.0 / (0.12 * sr));
+        for (int done = 0; done < n;)
+        {
+            const int len = juce::jmin (32, n - done);
+            for (int i = done; i < done + len; ++i)
+            {
+                const float level = juce::jmin (1.0f, juce::jmax (std::abs (l[i]), std::abs (r[i])) * 3.0f);
+                wahEnv = level + (wahEnv - level) * (level > wahEnv ? att : rel);
+            }
+            const float cutoff = (float) juce::jmin (sr * 0.45, 250.0 * std::pow (24.0, (double) wahEnv));
+            wah.setCutoffFrequency (cutoff);
+            for (int i = done; i < done + len; ++i)
+            {
+                const float fl = wah.processSample (0, l[i]), fr = wah.processSample (1, r[i]);
+                l[i] += (fl - l[i]) * p.envFilter;
+                r[i] += (fr - r[i]) * p.envFilter;
+            }
+            done += len;
+        }
+    }
+
+    // --- Saturación de cinta: redondea los picos, calienta el sonido y suaviza los agudos -----------
+    if (p.tape > 0.01f)
+    {
+        const float drive = 1.0f + p.tape * 4.0f;
+        const float norm = 1.0f / std::tanh (drive);
+        const float lp = (float) (1.0 - std::exp (-2.0 * juce::MathConstants<double>::pi * (18000.0 - 11000.0 * p.tape) / sr));
+        for (int i = 0; i < n; ++i)
+        {
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                float& x = ch == 0 ? l[i] : r[i];
+                // un poco asimétrica, como una cinta de verdad
+                const float sat = std::tanh ((x + 0.08f * p.tape * x * x) * drive) * norm;
+                tapeLp[(size_t) ch] += (sat - tapeLp[(size_t) ch]) * lp;
+                x = x * (1.0f - p.tape) + tapeLp[(size_t) ch] * p.tape;
+            }
+        }
+    }
+
+    // --- Bitcrusher: menos bits y menos muestras por segundo (sonido de videojuego antiguo) -----------
+    if (p.bitcrush > 0.01f)
+    {
+        const float bits = 16.0f - 12.0f * p.bitcrush;
+        const float steps = std::pow (2.0f, bits - 1.0f);
+        const int hold = 1 + (int) (p.bitcrush * p.bitcrush * 24.0f);
+        for (int i = 0; i < n; ++i)
+        {
+            if (holdCount <= 0)
+            {
+                held[0] = std::round (l[i] * steps) / steps;
+                held[1] = std::round (r[i] * steps) / steps;
+                holdCount = hold;
+            }
+            --holdCount;
+            l[i] = held[0];
+            r[i] = held[1];
+        }
+    }
+}
+
+// ============================================================================
+//  Reverb de sala real
+// ============================================================================
+juce::AudioBuffer<float> RoomReverb::makeImpulse (int type, double sampleRate)
+{
+    // Una sala se "fabrica" con: unos ecos tempranos (las paredes cercanas) y una cola de ruido
+    // que se apaga poco a poco, más oscura cuanto más tiempo pasa (el aire se come los agudos)
+    struct Room { double seconds, decay, early, brightness, predelay; };
+    static const Room rooms[] = {
+        { 0.6, 0.25, 0.012, 0.85, 0.004 },   // 1 estudio: pequeño y seco
+        { 1.6, 0.6, 0.02, 0.7, 0.012 },      // 2 sala de conciertos
+        { 1.1, 0.45, 0.035, 0.9, 0.006 },    // 3 pasillo: ecos marcados y brillantes
+        { 4.0, 1.6, 0.05, 0.55, 0.03 },      // 4 iglesia: enorme y larga
+    };
+    const auto& room = rooms[juce::jlimit (0, 3, type - 1)];
+    const int len = (int) (room.seconds * sampleRate);
+    juce::AudioBuffer<float> ir (2, len);
+    ir.clear();
+    juce::Random rnd (777 + type);
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        float* d = ir.getWritePointer (ch);
+        float lp = 0.0f;
+        for (int i = (int) (room.predelay * sampleRate); i < len; ++i)
+        {
+            const double t = (double) i / sampleRate;
+            const double env = std::exp (-6.9 * t / room.decay / 3.0);
+            // filtro que se va cerrando con el tiempo
+            const float a = (float) juce::jlimit (0.02, 1.0, room.brightness * std::exp (-t * 2.0));
+            lp += ((rnd.nextFloat() * 2.0f - 1.0f) - lp) * a;
+            d[i] = lp * (float) env;
+        }
+        // Ecos tempranos
+        for (int k = 1; k <= 8; ++k)
+        {
+            const int at = (int) ((room.predelay + room.early * k * (1.0 + 0.13 * rnd.nextFloat()) * (ch == 0 ? 1.0 : 1.07)) * sampleRate);
+            if (at < len)
+                d[at] += (float) (0.6 * std::pow (0.78, k)) * (k % 2 == 0 ? -1.0f : 1.0f);
+        }
+    }
+    return ir;
+}
+
+void RoomReverb::prepare (double sampleRate, int maxBlock)
+{
+    sr = sampleRate;
+    maxBlockSize = juce::jmax (1, maxBlock);
+    wet.setSize (2, maxBlockSize);
+    if (conv != nullptr)
+    {
+        conv->prepare ({ sampleRate, (juce::uint32) maxBlockSize, 2 });
+        const int type = room;
+        room = 0;
+        setRoom (type);
+    }
+}
+
+void RoomReverb::reset()
+{
+    if (conv != nullptr) conv->reset();
+}
+
+void RoomReverb::setRoom (int type)
+{
+    type = juce::jlimit (0, 4, type);
+    if (type == room)
+        return;
+    room = type;
+    if (type == 0)
+        return;   // la memoria se queda (por si vuelve a encenderse); no suena
+    if (conv == nullptr)
+    {
+        conv = std::make_unique<juce::dsp::Convolution>();
+        conv->prepare ({ sr, (juce::uint32) maxBlockSize, 2 });
+    }
+    conv->loadImpulseResponse (makeImpulse (type, sr), sr, juce::dsp::Convolution::Stereo::yes,
+                               juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::yes);
+}
+
+void RoomReverb::process (juce::AudioBuffer<float>& b, int n, float mix)
+{
+    if (room == 0 || conv == nullptr || mix < 0.005f || n > wet.getNumSamples())
+        return;
+    wet.copyFrom (0, 0, b, 0, 0, n);
+    wet.copyFrom (1, 0, b, 1, 0, n);
+    juce::dsp::AudioBlock<float> block (wet);
+    auto sub = block.getSubBlock (0, (size_t) n);
+    conv->process (juce::dsp::ProcessContextReplacing<float> (sub));
+    b.addFrom (0, 0, wet, 0, 0, n, mix * 0.8f);
+    b.addFrom (1, 0, wet, 1, 0, n, mix * 0.8f);
+}
 }
