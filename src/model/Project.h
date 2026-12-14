@@ -19,7 +19,7 @@
 
 namespace studoo
 {
-    enum class ChannelType { sampler, synth, bass808, plugin, audio };
+    enum class ChannelType { sampler, synth, bass808, plugin, audio, patcher };
 
     juce::String channelTypeToString (ChannelType);
     ChannelType  channelTypeFromString (const juce::String&);
@@ -50,13 +50,19 @@ namespace studoo
         enum class Kind { mixer, channel, project, invalid };
         enum class Param { volume, pan, reverbMix, delayMix, cutoff, eqLow, eqHigh,
                            eqMid, trackFilter, distortion, chorusMix,
-                           resonance, lfoRate, lfoAmount, drive, sampleTune, sendLevel, bpm, invalid };
+                           resonance, lfoRate, lfoAmount, drive, sampleTune, sendLevel, bpm,
+                           // Ruedas de la superficie del Patcher (canal patcher o patcher de efectos de una pista)
+                           macro1, macro2, macro3, macro4, macro5, macro6, macro7, macro8,
+                           invalid };
 
-        // ¿Es un control del instrumento (sinte, 808, sampler) y no del volumen/pan del canal?
+        static bool isMacro (Param p)  { return (int) p >= (int) Param::macro1 && (int) p <= (int) Param::macro8; }
+        static int macroIndex (Param p) { return juce::jlimit (0, 7, (int) p - (int) Param::macro1); }
+
+        // ¿Es un control del instrumento (sinte, 808, sampler, patcher) y no del volumen/pan del canal?
         static bool isInstrumentParam (Param p)
         {
             return p == Param::cutoff || p == Param::resonance || p == Param::lfoRate || p == Param::lfoAmount
-                || p == Param::drive || p == Param::sampleTune;
+                || p == Param::drive || p == Param::sampleTune || isMacro (p);
         }
 
         Kind kind = Kind::invalid;
@@ -137,6 +143,12 @@ namespace studoo
         void useKit (const kits::KitInfo&);       // cambia los sonidos de la batería actual (conserva los pasos)
         juce::ValueTree addSynthPreset (const kits::SynthPreset&);
         juce::ValueTree add808Preset (const kits::Bass808Named&);
+        // Patcher: un canal con cajas y cables (preset < 0 = uno básico)
+        juce::ValueTree addPatcherChannel (int preset);
+        // El montaje (PATCH) de un canal patcher o de una pista del mezclador; lo crea si no existe
+        juce::ValueTree getOrCreatePatch (juce::ValueTree owner, bool effect);
+        // Cambia el montaje entero por un preset (con deshacer)
+        void loadPatchPreset (juce::ValueTree owner, int preset, bool effect);
 
         int  getSelectedChannel();
         void setSelectedChannel (int uid);

@@ -12,8 +12,11 @@
 #include "model/FxPresets.h"
 #include "audio/MixerTrack.h"
 #include "audio/Onsets.h"
+#include "audio/Patcher.h"
+#include "model/Patch.h"
 
 #include <iostream>
+#include <set>
 
 using namespace studoo;
 
@@ -1759,6 +1762,316 @@ int main (int argc, char* argv[])
             auto without = renderSeconds (fx, 0.5);
             check (withFx.getRMSLevel (0, 0, withFx.getNumSamples()) < 0.001f
                    && without.getRMSLevel (0, 0, without.getNumSamples()) > 0.01f, "El efecto del hueco 3 se aplica y se puede quitar");
+        }
+    }
+
+
+    // =========================================================================
+    //  Patcher: cajas y cables
+    // =========================================================================
+    {
+        std::cout << "\nPatcher\n";
+        auto rms = [] (const juce::AudioBuffer<float>& b, int from = 0, int num = -1)
+        {
+            if (num < 0) num = b.getNumSamples() - from;
+            return b.getRMSLevel (0, from, num);
+        };
+        // Un proyecto con solo un canal patcher (el resto en silencio) y unas notas
+        auto patcherProject = [] (Project& p, int preset, std::initializer_list<int> pitches, double length = 8.0)
+        {
+            auto ch = p.addPatcherChannel (preset);
+            for (auto c : p.channels()) if (c != ch) c.setProperty (ids::muted, true, nullptr);
+            for (int pitch : pitches) p.addNote (p.getCurrentPattern(), ch[ids::uid], 0.0, length, pitch);
+            return ch;
+        };
+        auto play = [&cache] (Project& p, double seconds)
+        {
+            auto e = std::make_unique<AudioEngine>();
+            e->prepare (sampleRate, blockSize);
+            e->updateFromProject (p.getState(), cache);
+            e->play();
+            return renderSeconds (*e, seconds);
+        };
+        auto zeroCrossHz = [] (const juce::AudioBuffer<float>& b, int from, int num)
+        {
+            int crossings = 0;
+            for (int i = from + 1; i < from + num; ++i)
+                if ((b.getSample (0, i - 1) < 0.0f) != (b.getSample (0, i) < 0.0f)) ++crossings;
+            return crossings * 0.5 * sampleRate / num;
+        };
+
+        // Los montajes preparados son válidos (el sanitizador no tiene nada que quitar)
+        {
+            int ok = 0;
+            for (size_t i = 0; i < patch::presets().size(); ++i)
+            {
+                auto made = patch::makePreset ((int) i, patch::presets()[i].effect);
+                auto copy = made.createCopy();
+                patch::sanitize (copy);
+                int cables = 0;
+                for (auto c : made) cables += c.hasType (ids::CABLE) ? 1 : 0;
+                auto desc = PatchDesc::fromTree (made);
+                if (copy.isEquivalentTo (made) && cables > 0 && desc != nullptr && (int) desc->cables.size() == cables)
+                    ++ok;
+                else
+                    std::cout << "        preset roto: " << patch::presets()[i].name << "\n";
+            }
+            check (ok == (int) patch::presets().size(), "Patcher: todos los montajes preparados son válidos");
+        }
+
+        // Todos los instrumentos preparados suenan, sin valores raros
+        {
+            int ok = 0, total = 0;
+            for (size_t i = 0; i < patch::presets().size(); ++i)
+            {
+                if (patch::presets()[i].effect) continue;
+                ++total;
+                Project p;
+                patcherProject (p, (int) i, { 60, 64, 67 });
+                auto out = play (p, 1.5);
+                const bool good = rms (out) > 0.002f && isFinite (out) && out.getMagnitude (0, 0, out.getNumSamples()) <= 1.0f;
+                if (good) ++ok;
+                else std::cout << "        no suena bien: " << patch::presets()[i].name << " rms " << rms (out) << "\n";
+            }
+            check (ok == total && total >= 10, "Patcher: todos los instrumentos preparados suenan bien");
+        }
+
+        // Todos los efectos preparados funcionan en una pista; "Pasar tal cual" no cambia nada
+        {
+            auto kickProject = [] (Project& p)
+            {
+                auto kick = p.findChannelByBuiltin ("builtin:kick");
+                for (int s : { 0, 4, 8, 12 }) p.setStep (p.getCurrentPattern(), kick[ids::uid], s, true);
+                for (auto c : p.channels()) if (c != kick) c.setProperty (ids::muted, true, nullptr);
+                return p.getMixerTrack ((int) kick[ids::mixer]);
+            };
+            Project dryP;
+            kickProject (dryP);
+            auto dry = play (dryP, 1.0);
+            int ok = 0, total = 0;
+            float passRms = -1.0f;
+            for (size_t i = 0; i < patch::presets().size(); ++i)
+            {
+                if (! patch::presets()[i].effect) continue;
+                ++total;
+                Project p;
+                auto track = kickProject (p);
+                p.loadPatchPreset (track, (int) i, true);
+                track.setProperty (ids::patchOn, true, nullptr);
+                auto out = play (p, 1.0);
+                if (rms (out) > 0.002f && isFinite (out)) ++ok;
+                else std::cout << "        efecto roto: " << patch::presets()[i].name << "\n";
+                if (i == 11) passRms = rms (out);
+            }
+            check (ok == total && total >= 8, "Patcher de efectos: todos los montajes preparados funcionan en una pista");
+            check (std::abs (passRms - rms (dry)) < rms (dry) * 0.02f, "Patcher de efectos: \"Pasar tal cual\" deja el sonido igual");
+        }
+
+        // Transponer +12 = el doble de agudo; zona del teclado deja fuera las notas graves
+        {
+            auto sine = [] (juce::ValueTree ch, int transpose, int lo)
+            {
+                auto pt = ch.getChildWithName (ids::PATCH);
+                pt.removeAllChildren (nullptr);
+                auto n = patch::addNode (pt, "notes", 0, 0, nullptr), s = patch::addNode (pt, "synth", 0, 0, nullptr);
+                auto t = patch::addNode (pt, "transpose", 0, 0, nullptr), z = patch::addNode (pt, "split", 0, 0, nullptr);
+                auto o = patch::addNode (pt, "out", 0, 0, nullptr);
+                s.setProperty (patch::paramId (0), 2, nullptr);         // seno
+                s.setProperty (patch::paramId (1), 18000.0f, nullptr);
+                s.setProperty (patch::paramId (5), 1.0f, nullptr);
+                t.setProperty (patch::paramId (0), transpose, nullptr);
+                z.setProperty (patch::paramId (0), lo, nullptr);
+                z.setProperty (patch::paramId (1), 127, nullptr);
+                const int N = n[ids::nid], S = s[ids::nid], T = t[ids::nid], Z = z[ids::nid], O = o[ids::nid];
+                patch::connect (pt, N, 0, Z, 0, nullptr);
+                patch::connect (pt, Z, 0, T, 0, nullptr);
+                patch::connect (pt, T, 0, S, 0, nullptr);
+                patch::connect (pt, S, 0, O, 0, nullptr);
+            };
+            Project a, b, c;
+            sine (patcherProject (a, -1, { 57 }), 0, 0);
+            sine (patcherProject (b, -1, { 57 }), 12, 0);
+            sine (patcherProject (c, -1, { 57 }), 0, 60);
+            auto plain = play (a, 0.5), up = play (b, 0.5), cut = play (c, 0.5);
+            const double f1 = zeroCrossHz (plain, 8000, 8192), f2 = zeroCrossHz (up, 8000, 8192);
+            check (std::abs (f1 - 220.0) < 10.0 && std::abs (f2 - 440.0) < 15.0, "Patcher: Transponer +12 sube una octava");
+            check (rms (plain) > 0.01f && rms (cut) < 1.0e-4f, "Patcher: la zona del teclado deja fuera las notas que no tocan");
+        }
+
+        // Arpegiador: un acorde mantenido se toca nota a nota (con huecos entre notas)
+        {
+            Project p;
+            auto ch = patcherProject (p, 2, { 60, 64, 67 }, 16.0);
+            auto out = play (p, 2.0);
+            int quiet = 0, windows = 0, loud = 0;
+            for (int i = 4410; i + 220 < out.getNumSamples(); i += 220, ++windows)
+            {
+                const float r = out.getRMSLevel (0, i, 220);
+                quiet += r < 0.01f ? 1 : 0;
+                loud += r > 0.02f ? 1 : 0;
+            }
+            juce::ignoreUnused (ch);
+            check (loud > windows / 4 && isFinite (out), "Patcher: el arpegiador toca el acorde mantenido");
+        }
+
+        // LFO -> volumen: el sonido sube y baja (trémolo)
+        {
+            Project p;
+            auto ch = patcherProject (p, 0, { 60 }, 32.0);
+            auto pt = ch.getChildWithName (ids::PATCH);
+            pt.removeAllChildren (nullptr);
+            auto n = patch::addNode (pt, "notes", 0, 0, nullptr), s = patch::addNode (pt, "synth", 0, 0, nullptr);
+            auto g = patch::addNode (pt, "gain", 0, 0, nullptr), l = patch::addNode (pt, "lfo", 0, 0, nullptr), o = patch::addNode (pt, "out", 0, 0, nullptr);
+            s.setProperty (patch::paramId (5), 1.0f, nullptr);
+            g.setProperty (patch::paramId (0), -24.0f, nullptr);
+            l.setProperty (patch::paramId (1), 4.0f, nullptr);
+            patch::connect (pt, n[ids::nid], 0, s[ids::nid], 0, nullptr);
+            patch::connect (pt, s[ids::nid], 0, g[ids::nid], 0, nullptr);
+            patch::connect (pt, g[ids::nid], 0, o[ids::nid], 0, nullptr);
+            auto mod = patch::connect (pt, l[ids::nid], 0, g[ids::nid], patch::modBase + 0, nullptr);
+            mod.setProperty (ids::amount, 0.4f, nullptr);
+            auto out = play (p, 2.0);
+            float lo = 1.0f, hi = 0.0f;
+            for (int i = 8820; i + 1102 < out.getNumSamples(); i += 1102)
+            {
+                const float r = out.getRMSLevel (0, i, 1102);
+                lo = juce::jmin (lo, r); hi = juce::jmax (hi, r);
+            }
+            check (mod.isValid() && hi > lo * 4.0f && isFinite (out), "Patcher: un LFO unido al volumen hace trémolo");
+        }
+
+        // Rueda de la superficie -> filtro: subirla abre el filtro (más agudos)
+        {
+            auto bright = [] (const juce::AudioBuffer<float>& b)
+            {
+                double hf = 0.0;
+                for (int i = 4411; i < b.getNumSamples(); ++i) { const double d = b.getSample (0, i) - b.getSample (0, i - 1); hf += d * d; }
+                return hf;
+            };
+            auto filtered = [] (juce::ValueTree ch)
+            {
+                auto pt = ch.getChildWithName (ids::PATCH);
+                pt.removeAllChildren (nullptr);
+                auto n = patch::addNode (pt, "notes", 0, 0, nullptr), s = patch::addNode (pt, "synth", 0, 0, nullptr);
+                auto f = patch::addNode (pt, "filter", 0, 0, nullptr), m = patch::addNode (pt, "macro", 0, 0, nullptr);
+                auto o = patch::addNode (pt, "out", 0, 0, nullptr);
+                s.setProperty (patch::paramId (1), 18000.0f, nullptr);
+                s.setProperty (patch::paramId (5), 1.0f, nullptr);
+                f.setProperty (patch::paramId (1), 200.0f, nullptr);
+                patch::connect (pt, n[ids::nid], 0, s[ids::nid], 0, nullptr);
+                patch::connect (pt, s[ids::nid], 0, f[ids::nid], 0, nullptr);
+                patch::connect (pt, f[ids::nid], 0, o[ids::nid], 0, nullptr);
+                patch::connect (pt, m[ids::nid], 0, f[ids::nid], patch::modBase + 1, nullptr).setProperty (ids::amount, 0.6f, nullptr);
+            };
+            Project a, b;
+            filtered (patcherProject (a, -1, { 48 }, 16.0));
+            auto chB = patcherProject (b, -1, { 48 }, 16.0);
+            filtered (chB);
+            chB.setProperty (patch::macroId (0), 1.0f, nullptr);
+            auto closed = play (a, 1.0), open = play (b, 1.0);
+            check (bright (open) > bright (closed) * 2.0, "Patcher: la rueda 1 de la superficie abre el filtro");
+
+            AutomationTarget t = AutomationTarget::parse ("channel:" + juce::String ((int) chB[ids::uid]) + ":macro3");
+            check (t.isValid() && AutomationTarget::isMacro (t.param) && AutomationTarget::macroIndex (t.param) == 2
+                   && AutomationTarget::paramId (t.param) == patch::macroId (2) && t.toString().endsWith (":macro3"),
+                   "Patcher: las ruedas de la superficie se pueden automatizar");
+        }
+
+        // Cables imposibles: círculos y tipos que no encajan
+        {
+            auto pt = patch::makePreset (0, false);
+            int notes = 0, synth = 0, out = 0;
+            for (auto c : pt)
+                if (c.hasType (ids::PNODE))
+                {
+                    const auto k = c[ids::kind].toString();
+                    (k == "notes" ? notes : k == "synth" ? synth : out) = c[ids::nid];
+                }
+            auto f = patch::addNode (pt, "filter", 0, 0, nullptr);
+            const int F = f[ids::nid];
+            check (! patch::connect (pt, notes, 0, F, 0, nullptr).isValid(), "Patcher: un cable de notas no entra en una entrada de sonido");
+            check (patch::connect (pt, synth, 0, F, 0, nullptr).isValid() && ! patch::connect (pt, F, 0, synth, 0, nullptr).isValid(),
+                   "Patcher: no deja hacer círculos");
+            juce::ignoreUnused (out);
+        }
+
+        // Archivo malicioso: cajas raras, números repetidos, cables a cajas que no existen, valores rotos
+        {
+            Project p;
+            auto ch = p.addPatcherChannel (1);
+            auto pt = ch.getChildWithName (ids::PATCH);
+            juce::ValueTree bad (ids::PNODE);
+            bad.setProperty (ids::nid, 1, nullptr).setProperty (ids::kind, "synth", nullptr);       // número repetido
+            pt.appendChild (bad, nullptr);
+            juce::ValueTree weird (ids::PNODE);
+            weird.setProperty (ids::nid, 500, nullptr).setProperty (ids::kind, "virus", nullptr);
+            pt.appendChild (weird, nullptr);
+            juce::ValueTree nan (ids::PNODE);
+            nan.setProperty (ids::nid, 501, nullptr).setProperty (ids::kind, "gain", nullptr)
+               .setProperty (patch::paramId (0), std::numeric_limits<double>::quiet_NaN(), nullptr)
+               .setProperty (patch::paramId (1), 1.0e30, nullptr).setProperty (ids::px, 1.0e30, nullptr);
+            pt.appendChild (nan, nullptr);
+            juce::ValueTree lost (ids::CABLE);
+            lost.setProperty (ids::src, 9000, nullptr).setProperty (ids::dst, 1, nullptr);
+            pt.appendChild (lost, nullptr);
+            juce::ValueTree loud (ids::CABLE);
+            loud.setProperty (ids::src, 1, nullptr).setProperty (ids::srcPort, 0, nullptr)
+                .setProperty (ids::dst, 501, nullptr).setProperty (ids::dstPort, patch::modBase + 7, nullptr);   // la caja de volumen no tiene rueda 8
+            pt.appendChild (loud, nullptr);
+            pt.appendChild (juce::ValueTree ("EXTRA"), nullptr);
+            ch.appendChild (juce::ValueTree (ids::PATCH), nullptr);   // un segundo montaje
+            ch.setProperty (patch::macroId (0), 99.0f, nullptr);
+
+            Project q;
+            juce::String error;
+            const bool loaded = q.loadFromXmlString (p.toXmlString(), error);
+            auto qch = q.findChannel (ch[ids::uid]);
+            auto qpt = qch.getChildWithName (ids::PATCH);
+            int patches = 0, viruses = 0, dupes = 0;
+            for (auto c : qch) patches += c.hasType (ids::PATCH) ? 1 : 0;
+            std::set<int> seen;
+            bool finite = true, cablesOk = true;
+            for (auto c : qpt)
+            {
+                if (c.hasType (ids::PNODE))
+                {
+                    viruses += c[ids::kind].toString() == "virus" ? 1 : 0;
+                    dupes += seen.insert ((int) c[ids::nid]).second ? 0 : 1;
+                    for (int k = 0; k < patch::maxParams; ++k)
+                        finite = finite && std::isfinite ((double) c.getProperty (patch::paramId (k), 0.0));
+                    finite = finite && std::abs ((double) c[ids::px]) <= 5000.0;
+                }
+                else
+                    cablesOk = cablesOk && c.hasType (ids::CABLE) && (int) c[ids::src] != 9000;
+            }
+            check (loaded && patches == 1 && viruses == 0 && dupes == 0 && finite && cablesOk && (float) qch[patch::macroId (0)] <= 1.0f,
+                   "Patcher: un archivo con un montaje roto se arregla al abrirlo");
+            auto out = play (q, 0.3);
+            check (isFinite (out), "Patcher: el montaje arreglado suena sin valores raros");
+        }
+
+        // Guardar y abrir conserva el montaje; cambiar una rueda no reconstruye nada
+        {
+            Project p;
+            auto ch = p.addPatcherChannel (2);
+            Project q;
+            juce::String error;
+            check (q.loadFromXmlString (p.toXmlString(), error)
+                   && q.findChannel (ch[ids::uid]).getChildWithName (ids::PATCH).isEquivalentTo (ch.getChildWithName (ids::PATCH)),
+                   "Patcher: el montaje se guarda y se abre igual");
+
+            PatchGraph g;
+            g.prepare (sampleRate, blockSize);
+            auto pt = ch.getChildWithName (ids::PATCH);
+            g.setDesc (PatchDesc::fromTree (pt));
+            const auto key = g.getKey();
+            pt.getChild (2).setProperty (patch::paramId (1), 300.0f, nullptr);
+            g.setDesc (PatchDesc::fromTree (pt));
+            const bool same = g.getKey() == key;
+            patch::addNode (pt, "reverb", 0, 0, nullptr);
+            g.setDesc (PatchDesc::fromTree (pt));
+            check (same && g.getKey() != key && g.getNumNodes() == (int) PatchDesc::fromTree (pt)->nodes.size(),
+                   "Patcher: mover una rueda no reconstruye el montaje; añadir una caja sí");
         }
     }
 

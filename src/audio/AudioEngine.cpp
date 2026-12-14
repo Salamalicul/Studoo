@@ -1,4 +1,5 @@
 #include "AudioEngine.h"
+#include "Patcher.h"
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -111,6 +112,7 @@ std::unique_ptr<AudioEngine::ChannelRuntime> AudioEngine::createRuntime (const C
             break;
         }
         case ChannelType::audio: break;
+        case ChannelType::patcher: rt->instrument = std::make_unique<PatcherInstrument>(); break;
     }
 
     if (rt->instrument != nullptr)
@@ -166,6 +168,7 @@ void AudioEngine::updateFromProject (const juce::ValueTree& state, SampleCache& 
             if (newSnap->mixer[(size_t) t].rhythmMode > 0)
                 mixer[(size_t) t].ensureRhythm();
             mixer[(size_t) t].setRoom (newSnap->mixer[(size_t) t].roomType);
+            mixer[(size_t) t].setPatch (newSnap->mixer[(size_t) t].patchOn ? newSnap->trackPatches[(size_t) t] : nullptr);
         }
 
         std::vector<std::unique_ptr<ChannelRuntime>> newRuntimes;
@@ -205,6 +208,8 @@ void AudioEngine::updateFromProject (const juce::ValueTree& state, SampleCache& 
 
             if (rt->instrument != nullptr)
                 rt->instrument->setParameters (ch);
+            if (auto* patcher = dynamic_cast<PatcherInstrument*> (rt->instrument.get()))
+                patcher->graph.setDesc (ch.patchDesc);
 
             newRuntimes.push_back (std::move (rt));
         }
@@ -1220,7 +1225,10 @@ void AudioEngine::renderChunk (const float* const* inputs, int numInputs, float*
                 case AutomationTarget::Param::distortion:  tp.distortion = v; break;
                 case AutomationTarget::Param::chorusMix:   tp.chorusMix = v; break;
                 case AutomationTarget::Param::sendLevel:   tp.sendLevel = v; break;
-                default: break;
+                default:
+                    if (AutomationTarget::isMacro (lane.target.param))
+                        tp.patchMacros[(size_t) AutomationTarget::macroIndex (lane.target.param)] = v;
+                    break;
             }
         }
     }
@@ -1256,7 +1264,10 @@ void AudioEngine::renderChunk (const float* const* inputs, int numInputs, float*
                         case P::lfoAmount:  tmp.synth.lfoAmount = v; break;
                         case P::drive:      tmp.bass.drive = v; break;
                         case P::sampleTune: tmp.sampler.tune = v; break;
-                        default: break;
+                        default:
+                            if (AutomationTarget::isMacro (lane.target.param))
+                                tmp.patchMacros[(size_t) AutomationTarget::macroIndex (lane.target.param)] = v;
+                            break;
                     }
                 }
                 rt.instrument->setParameters (tmp);
@@ -1276,6 +1287,7 @@ void AudioEngine::renderChunk (const float* const* inputs, int numInputs, float*
                                              : juce::MidiMessage::noteOff (ch.midiChannel, m.getNoteNumber());
                     pushMidiOut (copy, chunkWallMs + meta.samplePosition * 1000.0 / sampleRate);
                 }
+            rt.instrument->setTransport (chunkStartPos, chunkBpm, isPlaying);
             rt.instrument->render (rt.buffer, rt.midi, n);
 
             const float level = juce::jmax (rt.buffer.getMagnitude (0, 0, n),

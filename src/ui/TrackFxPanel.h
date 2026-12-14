@@ -45,6 +45,9 @@ namespace studoo
         juce::TextButton presetButton;
         Knob *bitcrush = nullptr, *deEss = nullptr, *tape = nullptr, *envFilter = nullptr, *roomMix = nullptr;
         juce::ComboBox* roomType = nullptr;
+        juce::ToggleButton patchOnButton;   // patcher de efectos de la pista
+        juce::TextButton patchButton;
+        juce::Rectangle<int> patchButtonArea;
         void showPresetMenu();
         juce::String tunerText = "-";
         float tunerCents = 0.0f;

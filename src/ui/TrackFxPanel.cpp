@@ -1,4 +1,5 @@
 #include "TrackFxPanel.h"
+#include "PatcherEditor.h"
 #include "model/Scales.h"
 #include "model/FxPresets.h"
 
@@ -159,6 +160,33 @@ TrackFxPanel::TrackFxPanel (AppContext& c, int trackIndex) : ctx (c), index (tra
     roomMix = knob (txt ("Sala"), txt ("Cuánto se oye la sala."), ids::roomMix, 0.0, 1.0, 0.3);
     roomMix->setDisplayFunction (percent);
 
+    // Patcher de efectos: tu propia cadena de cajas y cables
+    patchOnButton.setButtonText (txt ("Encendido"));
+    patchOnButton.setTooltip (txt ("Enciende o apaga el patcher de efectos de esta pista."));
+    patchOnButton.getToggleStateValue().referTo (track.getPropertyAsValue (ids::patchOn, ctx.project.um()));
+    patchButton.setButtonText (txt ("Abrir el Patcher"));
+    patchButton.setTooltip (txt ("Monta tus propios efectos uniendo cajas con cables (filtros, ecos, LFO, divisiones de graves y agudos...)."));
+    patchButton.onClick = [this]
+    {
+        if (! track.getChildWithName (ids::PATCH).isValid())
+        {
+            ctx.project.beginTransaction();
+            ctx.project.getOrCreatePatch (track, true);
+            track.setProperty (ids::patchOn, true, ctx.project.um());
+        }
+        // Este panel es una ventanita flotante que bloquea las demás: se cierra antes de abrir el Patcher
+        auto* context = &ctx;
+        juce::ValueTree owner = track;
+        if (auto* box = findParentComponentOfClass<juce::CallOutBox>())
+            box->dismiss();
+        juce::MessageManager::callAsync ([context, owner] { openPatcherWindow (*context, owner, true); });
+    };
+    for (auto* b : std::initializer_list<juce::Component*> { &patchOnButton, &patchButton })
+    {
+        makeNonFocusing (*b);
+        addAndMakeVisible (b);
+    }
+
     addAndMakeVisible (presetButton);
     presetButton.setButtonText (txt ("Presets de efectos"));
     presetButton.setTooltip (txt ("Carga una cadena de efectos ya preparada (voz trap, voz pop, master...) o guarda la tuya "
@@ -250,6 +278,11 @@ void TrackFxPanel::resized()
         bottom.removeFromLeft (20);
         roomType->setBounds (bottom.removeFromLeft (200).withSizeKeepingCentre (196, 26));
         roomMix->setBounds (bottom.removeFromLeft (knobW + 6));
+        bottom.removeFromLeft (20);
+        patchButtonArea = bottom.removeFromLeft (260);
+        auto pb = patchButtonArea;
+        patchButton.setBounds (pb.removeFromLeft (140).withSizeKeepingCentre (136, 28));
+        patchOnButton.setBounds (pb.withSizeKeepingCentre (110, 26));
     }
     area.removeFromTop (rowGap);   // título
     // Columna derecha: modulación, dinámica, vocoder, controlador de picos
@@ -343,6 +376,7 @@ void TrackFxPanel::paint (juce::Graphics& g)
     title (peakTarget->getX(), peakAmount->getY() - 16, txt ("CONTROLADOR DE PICOS"));
     title (bitcrush->getX(), bitcrush->getY() - 16, txt ("COLOR: BITCRUSHER · DE-ESSER · CINTA · AUTO-WAH"));
     title (roomType->getX(), bitcrush->getY() - 16, txt ("REVERB DE SALA REAL"));
+    title (patchButton.getX(), bitcrush->getY() - 16, txt ("PATCHER DE EFECTOS"));
     g.setColour (Colours::outline);
     g.drawVerticalLine (flanger->getX() - pad / 2 - 1, 30.0f, (float) getHeight() - pad);
 

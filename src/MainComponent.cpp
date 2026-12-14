@@ -6,6 +6,7 @@
 #include "model/MidiIO.h"
 #include "ui/Visualizer.h"
 #include "ui/HistoryPanel.h"
+#include "ui/PatcherEditor.h"
 
 namespace studoo
 {
@@ -540,6 +541,7 @@ MainComponent::~MainComponent()
     openGL.detach();
    #endif
     PluginWindows::closeAll();
+    closeAllPatcherWindows();
     project.removeChangeListener (this);
     deviceManager.removeChangeListener (this);
     deviceManager.removeMidiInputDeviceCallback ({}, &engine.getMidiCollector());

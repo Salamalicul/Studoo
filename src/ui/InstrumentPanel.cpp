@@ -1,5 +1,7 @@
 #include "InstrumentPanel.h"
 #include "HelpTexts.h"
+#include "PatcherEditor.h"
+#include "model/Patch.h"
 #include "audio/Onsets.h"
 
 namespace studoo
@@ -461,6 +463,28 @@ void InstrumentPanel::setChannel (juce::ValueTree ch)
             makeNonFocusing (*open);
             controls.add (open);
             addAndMakeVisible (open);
+            break;
+        }
+        case ChannelType::patcher:
+        {
+            typeName = "Patcher";
+            auto* open = new juce::TextButton (txt ("Abrir el Patcher"));
+            open->setTooltip (txt ("Abre la pizarra de cajas y cables de este canal."));
+            juce::ValueTree owner = channel;
+            open->onClick = [this, owner] { openPatcherWindow (ctx, owner, false); };
+            makeNonFocusing (*open);
+            controls.add (open);
+            addAndMakeVisible (open);
+            // Las ruedas de la superficie (las que mueve la caja "Rueda de la superficie")
+            auto pt = channel.getChildWithName (ids::PATCH);
+            for (int m = 0; m < patch::numMacros; ++m)
+            {
+                auto name = pt[patch::macroNameId (m)].toString();
+                if (name.isEmpty()) name = "Rueda " + juce::String (m + 1);
+                addKnob (name, txt ("Rueda de la superficie del Patcher. Se puede automatizar y conectar a un control MIDI."),
+                         patch::macroId (m), 0.0, 1.0, 0.0)
+                    ->setDisplayFunction ([] (double v) { return juce::String ((int) std::round (v * 100.0)) + "%"; });
+            }
             break;
         }
         case ChannelType::audio:

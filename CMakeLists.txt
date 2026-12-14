@@ -40,6 +40,7 @@ endif()
 # Código del motor de audio (lo comparten la app y las pruebas)
 set(STUDOO_ENGINE_SOURCES
     src/model/Project.cpp
+    src/model/Patch.cpp
     src/model/GenreBeats.cpp
     src/model/Templates.cpp
     src/model/FxPresets.cpp
@@ -49,6 +50,7 @@ set(STUDOO_ENGINE_SOURCES
     src/audio/Instruments.cpp
     src/audio/Kits.cpp
     src/audio/MixerTrack.cpp
+    src/audio/Patcher.cpp
     src/audio/TrackFx.cpp
     src/audio/PluginHost.cpp
     src/audio/SampleCache.cpp
@@ -83,6 +85,7 @@ target_sources(Studoo PRIVATE
     src/ui/DrumSynth.cpp
     src/ui/HistoryPanel.cpp
     src/ui/PitchEditor.cpp
+    src/ui/PatcherEditor.cpp
     src/ui/Browser.cpp
     src/ui/AudioEditor.cpp
     src/ui/AutomationView.cpp

@@ -26,6 +26,50 @@ namespace
     }
 }
 
+std::shared_ptr<const PatchDesc> PatchDesc::fromTree (const juce::ValueTree& tree)
+{
+    if (! tree.isValid())
+        return {};
+    auto d = std::make_shared<PatchDesc>();
+    // Mismas reglas que patch::sanitize, por si el árbol aún no ha pasado por ahí
+    std::map<int, int> kindOf;
+    for (const auto& c : tree)
+    {
+        if (! c.hasType (ids::PNODE) || (int) d->nodes.size() >= patch::maxNodes)
+            continue;
+        Node n;
+        n.id = c[ids::nid];
+        n.kind = patch::kindIndex (c[ids::kind].toString());
+        if (n.kind < 0 || n.id <= 0 || kindOf.count (n.id) > 0)
+            continue;
+        const auto& def = patch::kinds()[(size_t) n.kind];
+        for (size_t p = 0; p < def.params.size(); ++p)
+            n.params[p] = patch::clampParam (def.params[p], (float) (double) c.getProperty (patch::paramId ((int) p), def.params[p].def));
+        kindOf[n.id] = n.kind;
+        d->nodes.push_back (n);
+    }
+    for (const auto& c : tree)
+    {
+        if (! c.hasType (ids::CABLE) || (int) d->cables.size() >= patch::maxCables)
+            continue;
+        Cable k;
+        k.src = c[ids::src]; k.srcPort = c[ids::srcPort];
+        k.dst = c[ids::dst]; k.dstPort = c[ids::dstPort];
+        auto s = kindOf.find (k.src), t = kindOf.find (k.dst);
+        if (s == kindOf.end() || t == kindOf.end() || k.src == k.dst)
+            continue;
+        const auto type = patch::outputType (patch::kinds()[(size_t) s->second], k.srcPort);
+        if (type == patch::PortType::none || type != patch::inputType (patch::kinds()[(size_t) t->second], k.dstPort))
+            continue;
+        const float lo = type == patch::PortType::control ? -1.0f : 0.0f, hi = type == patch::PortType::control ? 1.0f : 2.0f;
+        k.amount = type == patch::PortType::midi ? 1.0f : num (c, ids::amount, lo, hi, patch::defaultAmount (type));
+        d->cables.push_back (k);
+    }
+    for (auto& n : d->nodes)  d->key << n.id << ":" << n.kind << ";";
+    for (auto& k : d->cables) d->key << k.src << "." << k.srcPort << ">" << k.dst << "." << k.dstPort << ";";
+    return d;
+}
+
 std::shared_ptr<Snapshot> Snapshot::build (const juce::ValueTree& state)
 {
     auto snap = std::make_shared<Snapshot>();
@@ -120,6 +164,13 @@ std::shared_ptr<Snapshot> Snapshot::build (const juce::ValueTree& state)
         c.bass.decay = num (ch, ids::decay, 0.1f, 4.0f, 1.5f);
         c.bass.glide = num (ch, ids::glide, 0.0f, 0.5f, 0.08f);
         c.bass.drive = num (ch, ids::drive, 0.0f, 1.0f, 0.3f);
+
+        if (c.type == ChannelType::patcher)
+        {
+            c.patchDesc = PatchDesc::fromTree (ch.getChildWithName (ids::PATCH));
+            for (int m = 0; m < patch::numMacros; ++m)
+                c.patchMacros[(size_t) m] = num (ch, patch::macroId (m), 0.0f, 1.0f, 0.0f);
+        }
 
         channelIndexByUid[c.uid] = (int) snap->channels.size();
         snap->channels.push_back (c);
@@ -335,6 +386,13 @@ std::shared_ptr<Snapshot> Snapshot::build (const juce::ValueTree& state)
         m.envFilter = num (t, ids::envFilter, 0.0f, 1.0f, 0.0f);
         m.roomType = juce::jlimit (0, 4, (int) t.getProperty (ids::roomType, 0));
         m.roomMix = num (t, ids::roomMix, 0.0f, 1.0f, 0.3f);
+        m.patchOn = (bool) t[ids::patchOn] && t.getChildWithName (ids::PATCH).isValid();
+        if (m.patchOn)
+        {
+            snap->trackPatches[(size_t) i] = PatchDesc::fromTree (t.getChildWithName (ids::PATCH));
+            for (int k = 0; k < patch::numMacros; ++k)
+                m.patchMacros[(size_t) k] = num (t, patch::macroId (k), 0.0f, 1.0f, 0.0f);
+        }
         {
             const int src = (int) t.getProperty (ids::vocoderSource, 0);
             m.vocoderSource = (i > 0 && src > 0 && src < numMixerTracks && src != i) ? src : 0;

@@ -215,5 +215,19 @@ namespace studoo::ids
     STUDOO_ID (midiOut)           // canal: manda sus notas por MIDI a un aparato de fuera
     STUDOO_ID (midiChannel)       // canal: canal MIDI (1..16)       // modo directo: los clips empiezan en el siguiente compás
 
+    // Studoo 2.4: Patcher (cajas unidas con cables)
+    STUDOO_ID (PATCH)             // canal patcher / pista: el montaje de cajas y cables
+    STUDOO_ID (PNODE)             // una caja (instrumento, efecto, control...)
+    STUDOO_ID (CABLE)             // un cable entre dos cajas
+    STUDOO_ID (nid)               // caja: número (único dentro de su montaje)
+    STUDOO_ID (px)                // caja: posición en la pizarra
+    STUDOO_ID (py)
+    STUDOO_ID (src)               // cable: caja de la que sale
+    STUDOO_ID (srcPort)           // cable: salida de esa caja
+    STUDOO_ID (dst)               // cable: caja a la que llega
+    STUDOO_ID (dstPort)           // cable: entrada (100 + n = mueve la rueda n de la caja)
+    STUDOO_ID (amount)            // cable: volumen (sonido) o cuánto mueve (control)
+    STUDOO_ID (patchOn)           // pista: el patcher de efectos está encendido
+
 #undef STUDOO_ID
 }

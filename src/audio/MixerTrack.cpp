@@ -48,6 +48,9 @@ void MixerTrack::prepare (double sampleRate, int maxBlockSize)
     vocoder.prepare (sampleRate);
     colourFx.prepare (sampleRate);
     room.prepare (sampleRate, maxBlockSize);
+    maxBlock = maxBlockSize;
+    if (patchFx != nullptr)
+        patchFx->prepare (sampleRate, maxBlockSize);
     limiter.prepare (spec);
     limiter.setThreshold (-1.0f);
     limiter.setRelease (120.0f);
@@ -79,6 +82,8 @@ void MixerTrack::reset()
     vocoder.reset();
     colourFx.reset();
     room.reset();
+    if (patchFx != nullptr)
+        patchFx->allNotesOff();
 }
 
 void MixerTrack::updateEq (const TrackParams& p)
@@ -105,6 +110,22 @@ void MixerTrack::updateEq (const TrackParams& p)
     }
 }
 
+void MixerTrack::setPatch (const std::shared_ptr<const PatchDesc>& desc)
+{
+    if (desc == nullptr)
+    {
+        if (patchFx != nullptr)
+            patchFx->setDesc (nullptr);
+        return;
+    }
+    if (patchFx == nullptr)
+    {
+        patchFx = std::make_unique<PatchGraph>();
+        patchFx->prepare (sr, maxBlock);
+    }
+    patchFx->setDesc (desc);
+}
+
 void MixerTrack::process (int n, const TrackParams& p, double bpm, bool silenced)
 {
     float* l = buffer.getWritePointer (0);
@@ -115,7 +136,7 @@ void MixerTrack::process (int n, const TrackParams& p, double bpm, bool silenced
     constexpr float quiet = 1.0e-5f;
     const bool inputSilent = buffer.getMagnitude (0, 0, n) < quiet && buffer.getMagnitude (1, 0, n) < quiet;
     if (inputSilent && ! hasPlugins() && p.rhythmMode == 0
-        && silentSamples > delayLine.getNumSamples() + (juce::int64) sr * (p.roomType > 0 ? 5 : 1))
+        && silentSamples > delayLine.getNumSamples() + (juce::int64) sr * (p.roomType > 0 || p.patchOn ? 8 : 1))
     {
         buffer.clear (0, n);
         return;
@@ -254,6 +275,14 @@ void MixerTrack::process (int n, const TrackParams& p, double bpm, bool silenced
 
     // --- Reverb de sala real (convolución) --------------------------------------------------------
     room.process (buffer, n, p.roomType > 0 ? p.roomMix : 0.0f);
+
+    // --- Patcher de efectos (tu propio montaje de cajas y cables) --------------------------
+    if (p.patchOn && patchFx != nullptr && ! patchFx->isEmpty())
+    {
+        patchFx->setMacros (p.patchMacros);
+        patchFx->setTransport (transportPos, bpm, transportPlaying);
+        patchFx->process (buffer, nullptr, n, true);
+    }
 
     // --- Plugins de efecto (hasta 10, en orden) -------------------------------------------
     for (auto* plugin : plugins)

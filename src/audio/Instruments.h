@@ -27,6 +27,8 @@ namespace studoo
         // Suma el sonido a 'out' (2 canales) durante numSamples muestras
         virtual void render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi, int numSamples) = 0;
         virtual void allNotesOff() = 0;
+        // Dónde va la canción y a qué tempo (para lo que sigue el ritmo, como el Patcher)
+        virtual void setTransport (double /*positionSteps*/, double /*bpm*/, bool /*playing*/) {}
     };
 
     // Base que trocea el bloque en cada evento MIDI para que todo suene a tiempo exacto

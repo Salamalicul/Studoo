@@ -1,6 +1,7 @@
 ## 🎶 Studoo: tu estudio para hacer música y beats, en español
 
-### 🆕 Novedades de la versión 2.4: afinar voces, más color y más sonidos reales
+### 🆕 Novedades de la versión 2.4: el Patcher, afinar voces, más color y más sonidos reales
+- 🧩 **Patcher**: una pizarra donde unes **cajas con cables** (instrumentos, efectos, cajas de notas como arpegiador o acordes, LFO, envolventes, secuencias de pasos...) para crear **tus propios instrumentos y efectos**. Tiene **8 ruedas de superficie** que se pueden automatizar y **19 montajes ya preparados** (pad que respira, wobble, arpegio de trance, puerta rítmica, auto-wah...). Úsalo como **canal** o como **efecto de una pista** (FX+).
 - 🎤 **Editar el tono nota a nota**: Studoo encuentra cada nota de tu grabación; arrástrala arriba o abajo o pulsa **Afinar todo**.
 - ✂️ **Estirar audio** arrastrando su borde (Mayús), **fundidos** arrastrando las esquinas y **pinchar**: grabar solo en una zona.
 - 🎛️ **Efectos nuevos**: bitcrusher, de-esser, saturación de cinta, auto-wah y **reverb de sala real** (estudio, sala, pasillo, iglesia).
@@ -10,7 +11,7 @@
 - 🌫️ **Sampler granular** para texturas y pads.
 - 🎸 **Cuerda pulsada** y **10 instrumentos reales** (guitarras, arpa, bajo eléctrico, piano, cuerdas, flauta, clarinete, violonchelo...).
 - 🎹 **Salida MIDI**: tus notas suenan en un teclado o sinte de verdad, y el **reloj MIDI** sincroniza el tempo.
-- 🎓 **Aprende**: 1 lección nueva y 5 palabras más.
+- 🎓 **Aprende**: 2 lecciones nuevas y 7 palabras más.
 
 ### Novedades de la versión 2.3: más sonidos y trabajar más rápido
 - 🗂️ **Playlist**: elige **varios bloques** a la vez (Ctrl + clic o Ctrl + arrastrar), muévelos juntos, **cópialos y pégalos** (Ctrl+C / Ctrl+V), **duplícalos** (Ctrl+B) y **corta** los bloques de patrón en dos.

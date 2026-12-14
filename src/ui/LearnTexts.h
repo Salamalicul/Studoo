@@ -1698,5 +1698,35 @@ Clic derecho en tu grabación (en la Playlist) → Editar el audio → **Editar 
 [ir:playlist|Ir a la Playlist]
 
 ? Graba una frase, ábrela en "Editar el tono nota a nota", pulsa Afinar todo y compara. Luego ponle De-esser y la sala "Estudio".)TXT" },
+    { "Nivel 9 · Producción avanzada", "El Patcher: crea tus propios instrumentos y efectos", "10 min",
+      "que es un patcher modular cables lfo sintesis modular explicado",
+R"TXT(El **Patcher** es una pizarra donde unes **cajas con cables**, como los aparatos de un estudio de verdad. Así inventas instrumentos y efectos que no existen.
+
+[anim:ruta|El sonido viaja por los cables de una caja a otra]
+
+## Crear uno
+- **Secuenciador → Añadir → Patcher (cajas y cables)**. Empieza con un montaje ya preparado (por ejemplo **Pad que respira**) y míralo por dentro.
+- Para tus efectos: **Mezclador → FX+ → Abrir el Patcher**. El sonido de la pista entra por "Sonido de la pista" y sale por "Salida".
+
+## Los tres cables
+- **Turquesa = sonido.** De un instrumento o un efecto a otro efecto, a un mezclador o a la Salida.
+- **Morado = notas.** De "Notas" a un instrumento. Por el camino puedes poner un **Arpegiador**, un **Acorde**, **Transponer** o una **Zona del teclado**.
+- **Amarillo = control.** De un **LFO**, una **Envolvente**, una **Secuencia de pasos** o una **Rueda de la superficie** al **rombo amarillo de debajo** de otra caja. Eliges qué rueda mueve y cuánto.
+
+> Arrastra desde un círculo de la derecha (salida) hasta un círculo de la izquierda (entrada). Clic derecho en un cable para quitarlo o cambiar cuánto pasa.
+
+## Ideas para probar
+- **Wobble**: un LFO a 1/8 que mueve el Corte de un filtro.
+- **Puerta rítmica**: una Secuencia de pasos que mueve el Volumen.
+- **Capas**: Notas → 808 y Notas → Transponer (+12) → Sinte, y los dos a un Mezclador.
+- **Teclado dividido**: dos Zonas del teclado, un instrumento abajo y otro arriba.
+- **Auto-wah**: un Seguidor de volumen que mueve el Corte de un filtro.
+
+## La superficie
+Abajo hay **8 ruedas**. Pon una caja **Rueda de la superficie** y únela a lo que quieras. Esas ruedas salen en el canal, se pueden **automatizar** y conectar a un **control MIDI**. Ponles nombre con **Nombres...**
+
+[ir:secuenciador|Ir al Secuenciador]
+
+? Añade el Patcher "Sinte sencillo". Pon un LFO y únelo al Corte de un Filtro entre el Sinte y la Salida. Pulsa Probar.)TXT" },
     };
 }

@@ -10,6 +10,7 @@
 #include <array>
 #include <vector>
 #include "model/Project.h"
+#include "model/Patch.h"
 
 namespace studoo
 {
@@ -62,6 +63,18 @@ namespace studoo
         float decay = 1.5f, glide = 0.08f, drive = 0.3f;
     };
 
+    // Patcher: el montaje de cajas y cables, listo para el motor (valores ya revisados)
+    struct PatchDesc
+    {
+        struct Node { int id = 0; int kind = -1; std::array<float, patch::maxParams> params {}; };
+        struct Cable { int src = 0, srcPort = 0, dst = 0, dstPort = 0; float amount = 1.0f; };
+        std::vector<Node> nodes;
+        std::vector<Cable> cables;
+        juce::String key;   // forma del montaje (cajas y cables): si cambia, el motor lo reconstruye
+
+        static std::shared_ptr<const PatchDesc> fromTree (const juce::ValueTree& patch);
+    };
+
     struct ChannelSnap
     {
         int uid = 0;
@@ -81,6 +94,9 @@ namespace studoo
         std::vector<int> layerIndexes;   // capas: otros canales (posición) que tocan las mismas notas
         bool midiOut = false;            // manda sus notas por MIDI a un aparato de fuera
         int midiChannel = 1;
+        // Patcher
+        std::shared_ptr<const PatchDesc> patchDesc;
+        std::array<float, patch::numMacros> patchMacros {};   // ruedas de la superficie (0..1)
     };
 
     struct PatternSnap
@@ -144,6 +160,9 @@ namespace studoo
         float bitcrush = 0.0f, deEss = 0.0f, tape = 0.0f, envFilter = 0.0f;
         int roomType = 0;           // 0 = sin reverb de sala
         float roomMix = 0.3f;
+        // Studoo 2.4: patcher de efectos (el montaje está en Snapshot::trackPatches)
+        bool patchOn = false;
+        std::array<float, patch::numMacros> patchMacros {};
     };
 
     // Formas de las curvas de automatización y del LFO
@@ -263,6 +282,7 @@ namespace studoo
         std::vector<PatternSnap> patterns;
         std::vector<ClipSnap> clips;
         std::array<TrackParams, numMixerTracks> mixer;
+        std::array<std::shared_ptr<const PatchDesc>, numMixerTracks> trackPatches;   // patcher de efectos de cada pista
         std::vector<LaneSnap> lanes;
 
         static std::shared_ptr<Snapshot> build (const juce::ValueTree& projectState);

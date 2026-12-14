@@ -1,5 +1,7 @@
 #include "ChannelRack.h"
 #include "DrumSynth.h"
+#include "PatcherEditor.h"
+#include "model/Patch.h"
 #include "HelpTexts.h"
 #include "model/GenreBeats.h"
 #include "Pro.h"
@@ -819,7 +821,7 @@ bool ChannelRack::passesFilter (const juce::ValueTree& ch) const
         return ch[ids::chGroup].toString() == filter.fromFirstOccurrenceOf ("group:", false, false);
     const auto type = ch[ids::type].toString();
     const auto want = filter.fromFirstOccurrenceOf ("type:", false, false);
-    return want == "sampler" ? (type == "sampler") : type == want;
+    return want == "synth" ? (type == "synth" || type == "patcher") : type == want;
 }
 
 void ChannelRack::refreshFilterBox()
@@ -1191,6 +1193,17 @@ void ChannelRack::showAddMenu()
     menu.addSubMenu (txt ("Sintetizador"), synths);
     menu.addSubMenu (txt ("Efectos (FX)") + (pro::isKitFree ("fx") ? juce::String() : txt ("  · Pro")), effects);
     menu.addItem (6, txt ("Sinte de batería (crea tu propio bombo, caja...)"));
+    {
+        juce::PopupMenu patcherMenu;
+        patcherMenu.addItem (6000, txt ("Vacío (Notas, un sinte y la Salida)"));
+        patcherMenu.addSeparator();
+        patcherMenu.addSectionHeader (txt ("Montajes ya preparados"));
+        const auto& all = patch::presets();
+        for (size_t i = 0; i < all.size(); ++i)
+            if (! all[i].effect)
+                patcherMenu.addItem (6001 + (int) i, txt (all[i].name) + "  -  " + txt (all[i].description));
+        menu.addSubMenu (txt ("Patcher (cajas y cables)"), patcherMenu);
+    }
     menu.addSeparator();
     menu.addSectionHeader (txt ("Tus propios sonidos"));
     menu.addItem (1, txt ("Sample (WAV, MP3...)"));
@@ -1228,6 +1241,14 @@ void ChannelRack::showAddMenu()
                 if (ctx.showPro) ctx.showPro (locked);
                 return;
             }
+        }
+        if (result >= 6000 && result <= 6000 + (int) patch::presets().size())
+        {
+            ctx.project.beginTransaction();
+            auto ch = ctx.project.addPatcherChannel (result - 6001);
+            ctx.project.setSelectedChannel (ch[ids::uid]);
+            openPatcherWindow (ctx, ch, false);
+            return;
         }
         if (result == 6)
         {
@@ -1352,6 +1373,8 @@ void ChannelRack::showChannelMenu (int uid)
         menu.addItem (3, txt ("Cambiar sample..."));
     if (type == ChannelType::plugin)
         menu.addItem (4, txt ("Abrir plugin"));
+    if (type == ChannelType::patcher)
+        menu.addItem (8, txt ("Abrir el Patcher (cajas y cables)"));
     menu.addItem (5, txt ("Mover arriba"));
     menu.addItem (6, txt ("Mover abajo"));
 
@@ -1403,6 +1426,11 @@ void ChannelRack::showChannelMenu (int uid)
 
     menu.showMenuAsync (juce::PopupMenu::Options(), [this, uid, ch] (int result) mutable
     {
+        if (result == 8)
+        {
+            openPatcherWindow (ctx, ch, false);
+            return;
+        }
         if (result >= 700 && result < 720)
         {
             static const juce::uint32 palette[] = { 0xffff8a1f, 0xffffd54a, 0xff69f0ae, 0xff2ee6c5, 0xff4fc3f7, 0xffb47cff, 0xffff6fa8, 0xffff4f5e };
