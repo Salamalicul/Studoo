@@ -394,6 +394,7 @@ MainComponent::MainComponent()
     learnView->setSettings (settings.get());
 
     views = { channelRack.get(), pianoRoll.get(), playlist.get(), mixerView.get(), automationView.get(), learnView.get() };
+    pianoRoll->onToggleWindow = [this] { setPianoRollFloating (pianoRollWindow == nullptr); };
     for (auto* v : views)
         addChildComponent (v);
 
@@ -542,6 +543,11 @@ MainComponent::~MainComponent()
    #endif
     PluginWindows::closeAll();
     closeAllPatcherWindows();
+    if (pianoRollWindow != nullptr)
+    {
+        pianoRollWindow->clearContentComponent();
+        pianoRollWindow.reset();
+    }
     project.removeChangeListener (this);
     deviceManager.removeChangeListener (this);
     deviceManager.removeMidiInputDeviceCallback ({}, &engine.getMidiCollector());
@@ -1660,13 +1666,87 @@ void MainComponent::toggleRecording()
 // ============================================================================
 void MainComponent::showView (View v)
 {
+    // Piano roll en su ventana: se trae delante y la ventana principal sigue con lo que tenía
+    if (v == View::pianoRoll && pianoRollWindow != nullptr)
+    {
+        pianoRollWindow->toFront (true);
+        return;
+    }
     currentView = v;
     for (int i = 0; i < (int) View::numViews; ++i)
     {
+        if (i == (int) View::pianoRoll && pianoRollWindow != nullptr)
+            continue;
         views[(size_t) i]->setVisible (i == (int) v);
         viewButtons[i]->setToggleState (i == (int) v, juce::dontSendNotification);
     }
     grabKeyboardFocus();
+}
+
+namespace
+{
+    // Ventana aparte (para el piano roll): se puede mover, hacer pequeña o grande
+    class FloatingViewWindow : public juce::DocumentWindow
+    {
+    public:
+        explicit FloatingViewWindow (const juce::String& title)
+            : DocumentWindow (title, Colours::panel, DocumentWindow::closeButton | DocumentWindow::maximiseButton)
+        {
+            setUsingNativeTitleBar (true);
+            setResizable (true, false);
+            setResizeLimits (560, 340, 6000, 4000);
+        }
+        std::function<void()> onClose;
+        std::function<bool (const juce::KeyPress&)> onKey;
+        void closeButtonPressed() override { if (onClose) onClose(); }
+        bool keyPressed (const juce::KeyPress& k) override { return onKey != nullptr && onKey (k); }
+    };
+}
+
+void MainComponent::setPianoRollFloating (bool floating)
+{
+    if (floating == (pianoRollWindow != nullptr))
+    {
+        if (pianoRollWindow != nullptr)
+            pianoRollWindow->toFront (true);
+        return;
+    }
+
+    if (floating)
+    {
+        pianoRollChildIndex = getIndexOfChildComponent (pianoRoll.get());
+        removeChildComponent (pianoRoll.get());
+        auto w = std::make_unique<FloatingViewWindow> (txt ("Piano roll - Studoo"));
+        juce::Component::SafePointer<MainComponent> safe (this);
+        w->onClose = [safe]
+        {
+            juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->setPianoRollFloating (false); });
+        };
+        w->onKey = [safe] (const juce::KeyPress& k)
+        {
+            return safe != nullptr && (safe->pianoRoll->handleKey (k) || safe->keyPressed (k));
+        };
+        pianoRoll->setVisible (true);
+        w->setContentNonOwned (pianoRoll.get(), false);
+        const auto screen = getScreenBounds();
+        w->setBounds (juce::Rectangle<int> (juce::jmin (1000, screen.getWidth() - 80), juce::jmin (580, screen.getHeight() - 80))
+                          .withCentre (screen.getCentre()).translated (40, 40));
+        w->setVisible (true);
+        pianoRollWindow = std::move (w);
+        pianoRoll->setFloating (true);
+        viewButtons[(int) View::pianoRoll]->setToggleState (false, juce::dontSendNotification);
+        if (currentView == View::pianoRoll)
+            showView (View::playlist);
+    }
+    else
+    {
+        pianoRollWindow->clearContentComponent();
+        pianoRollWindow.reset();
+        addChildComponent (pianoRoll.get(), pianoRollChildIndex);
+        pianoRoll->setFloating (false);
+        resized();
+        showView (View::pianoRoll);
+    }
 }
 
 void MainComponent::showAudioSettings()
@@ -2301,7 +2381,8 @@ void MainComponent::resized()
 
         auto content = area.reduced (6, 4);
         for (auto* v : views)
-            v->setBounds (content);
+            if (v != pianoRoll.get() || pianoRollWindow == nullptr)
+                v->setBounds (content);
         browserButton.setVisible (false);
         browser->setVisible (browserOpen);   // en el móvil, encima de la pantalla
         browser->setBounds (content.withWidth (juce::jmin (content.getWidth(), 360)));
@@ -2335,7 +2416,8 @@ void MainComponent::resized()
         content.removeFromLeft (8);
     }
     for (auto* v : views)
-        v->setBounds (content);
+        if (v != pianoRoll.get() || pianoRollWindow == nullptr)
+            v->setBounds (content);
 
     tutorial.setBounds (getLocalBounds());
     proScreen.setBounds (getLocalBounds());

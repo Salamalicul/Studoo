@@ -145,6 +145,9 @@ namespace studoo
         juce::OwnedArray<juce::TextButton> viewButtons;
         std::unique_ptr<ChannelRack> channelRack;
         std::unique_ptr<PianoRoll> pianoRoll;
+        std::unique_ptr<juce::DocumentWindow> pianoRollWindow;   // el piano roll en una ventana aparte
+        int pianoRollChildIndex = -1;
+        void setPianoRollFloating (bool);
         std::unique_ptr<BrowserPanel> browser;
         juce::TextButton browserButton;
         bool browserOpen = false;

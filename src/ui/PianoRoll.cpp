@@ -719,6 +719,15 @@ PianoRoll::PianoRoll (AppContext& c)
     };
     makeNonFocusing (clearButton);
 
+   #if ! JUCE_ANDROID
+    addAndMakeVisible (windowButton);
+   #endif
+    windowButton.setButtonText (txt ("⧉ Ventana"));
+    windowButton.setTooltip (txt ("Saca el piano roll a una ventana aparte que puedes mover y hacer más pequeña (como en FL Studio). "
+                                  "Al cerrarla, vuelve a su sitio."));
+    windowButton.onClick = [this] { if (onToggleWindow) onToggleWindow(); };
+    makeNonFocusing (windowButton);
+
     addAndMakeVisible (recordButton);
     recordButton.setButtonText (txt ("● Grabar notas"));
     recordButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffd63c3c));
@@ -878,6 +887,14 @@ void PianoRoll::updateGridSize()
     if (grid.getWidth() != w || grid.getHeight() != rows * PianoRollGrid::rowHeight)
         grid.setSize (w, rows * PianoRollGrid::rowHeight);
     ruler.repaint();
+}
+
+void PianoRoll::setFloating (bool floating)
+{
+    windowButton.setButtonText (floating ? txt ("⤓ Meter") : txt ("⧉ Ventana"));
+    windowButton.setTooltip (floating ? txt ("Vuelve a meter el piano roll en la ventana principal.")
+                                      : txt ("Saca el piano roll a una ventana aparte que puedes mover y hacer más pequeña (como en FL Studio). "
+                                             "Al cerrarla, vuelve a su sitio."));
 }
 
 void PianoRoll::setZoom (float newZoom, float anchorX)
@@ -1850,20 +1867,21 @@ void PianoRoll::resized()
     auto h = headerArea.reduced (8, 7);
     helpButton.setBounds (h.removeFromLeft (26));
     // Anchos ideales; si no cabe todo (pantallas pequeñas), se encoge todo a la vez
-    constexpr int natural = 110 + 170 + 170 + 200 + 96 + 120 + 104 + 70 + 124 + 9 * 8;
+    constexpr int natural = 110 + 150 + 136 + 160 + 96 + 116 + 100 + 66 + 120 + 88 + 10 * 8;
     const bool roomForTitle = h.getWidth() >= natural;
     const float k = juce::jlimit (0.55f, 1.0f, (float) h.getWidth() / (float) (natural - (roomForTitle ? 0 : 110)));
     auto w = [k] (int px) { return juce::roundToInt ((float) px * k); };
     h.removeFromLeft (roomForTitle ? 110 : 8);
-    channelBox.setBounds (h.removeFromLeft (w (170))); h.removeFromLeft (8);
-    snapBox.setBounds (h.removeFromLeft (w (170))); h.removeFromLeft (8);
-    chordBox.setBounds (h.removeFromLeft (w (200))); h.removeFromLeft (8);
+    channelBox.setBounds (h.removeFromLeft (w (150))); h.removeFromLeft (8);
+    snapBox.setBounds (h.removeFromLeft (w (136))); h.removeFromLeft (8);
+    chordBox.setBounds (h.removeFromLeft (w (160))); h.removeFromLeft (8);
     clearButton.setVisible (false);   // "Borrar notas" está en Herramientas
     quantizeButton.setBounds (h.removeFromRight (w (96))); h.removeFromRight (8);
-    toolsButton.setBounds (h.removeFromRight (w (120))); h.removeFromRight (8);
-    selectButton.setBounds (h.removeFromRight (w (104))); h.removeFromRight (8);
-    slideButton.setBounds (h.removeFromRight (w (70))); h.removeFromRight (8);
-    recordButton.setBounds (h.removeFromRight (w (124))); h.removeFromRight (8);
+    toolsButton.setBounds (h.removeFromRight (w (116))); h.removeFromRight (8);
+    selectButton.setBounds (h.removeFromRight (w (100))); h.removeFromRight (8);
+    slideButton.setBounds (h.removeFromRight (w (66))); h.removeFromRight (8);
+    recordButton.setBounds (h.removeFromRight (w (120))); h.removeFromRight (8);
+    if (windowButton.isVisible()) { windowButton.setBounds (h.removeFromRight (w (88))); h.removeFromRight (8); }
     patternLabel.setBounds (h);
     patternLabel.setVisible (h.getWidth() > 60);
 
