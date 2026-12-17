@@ -69,6 +69,7 @@ Toolbar::Toolbar (AppContext& c)
 
     addAndMakeVisible (positionLabel);
     positionLabel.setJustificationType (juce::Justification::centred);
+    positionLabel.setBorderSize (juce::BorderSize<int> (0, 0, 9, 0));   // deja sitio abajo para "COMPÁS · TIEMPO"
     positionLabel.setFont (Fonts::bold (20.0f));
     positionLabel.setColour (juce::Label::textColourId, Colours::accentLight);
     positionLabel.setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
@@ -226,7 +227,7 @@ void Toolbar::paint (juce::Graphics& g)
     Draw::lcd (g, positionLabel.getBounds().toFloat());
     g.setColour (Colours::textDim.withAlpha (0.7f));
     g.setFont (Fonts::regular (9.0f));
-    g.drawText (txt ("COMPÁS . TIEMPO"), positionLabel.getBounds().removeFromBottom (11), juce::Justification::centred);
+    g.drawText (txt ("COMPÁS · TIEMPO"), positionLabel.getBounds().reduced (0, 3).removeFromBottom (9), juce::Justification::centred);
 
     // Medidor Master: dos barras LED (izquierda y derecha)
     if (! meterArea.isEmpty())
@@ -305,6 +306,6 @@ void Toolbar::resized()
     area.removeFromRight (8);
     meterArea = area.removeFromRight (16).withSizeKeepingCentre (16, 40);
     area.removeFromRight (2);
-    volumeKnob.setBounds (area.removeFromRight (52).withTrimmedTop (-6).withTrimmedBottom (-6));
+    volumeKnob.setBounds (area.removeFromRight (52).withTrimmedTop (-2).withTrimmedBottom (-8));
 }
 }

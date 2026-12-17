@@ -1209,6 +1209,7 @@ public:
     void resized() override
     {
         auto area = getLocalBounds().reduced (Layout::compact() ? 12 : 24, 12);
+        area = area.withSizeKeepingCentre (juce::jmin (area.getWidth(), 820 + 14), area.getHeight());   // columna centrada
         search.setFont (Fonts::regular (fs (16.0f)));
         search.applyFontToAllText (Fonts::regular (fs (16.0f)));
         search.setJustification (juce::Justification::centredLeft);

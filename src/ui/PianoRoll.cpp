@@ -762,7 +762,47 @@ PianoRoll::PianoRoll (AppContext& c)
     addAndMakeVisible (viewport);
     viewport.setViewedComponent (&grid, false);
     viewport.setScrollBarsShown (true, true);
-    viewport.onScroll = [this] { grid.repaint(); velocityLane.repaint(); };
+    viewport.onScroll = [this] { grid.repaint(); velocityLane.repaint(); ruler.repaint(); };
+
+    // Regla con los números de compás (se mueve con las notas)
+    addAndMakeVisible (ruler);
+    ruler.setInterceptsMouseClicks (false, false);
+    ruler.onPaint = [this] (juce::Graphics& g)
+    {
+        const auto area = ruler.getLocalBounds();
+        g.setGradientFill (juce::ColourGradient (Colours::panelLight, 0.0f, 0.0f, Colours::header, 0.0f, (float) area.getHeight(), false));
+        g.fillRect (area);
+        const int length = Project::getPatternLength (getPattern());
+        const int perBar = juce::jmax (1, ctx.project.getStepsPerBar());
+        const float viewX = (float) viewport.getViewPositionX();
+        const float left = (float) PianoRollGrid::keyboardWidth;
+        const float stepPx = grid.stepsToX (1.0) - grid.stepsToX (0.0);
+        for (int step = 0; step <= length; ++step)
+        {
+            const float x = grid.stepsToX (step) - viewX;
+            if (x < left - 1.0f || x > (float) area.getWidth()) continue;
+            const bool bar = step % perBar == 0;
+            const bool beat = step % 4 == 0;
+            if (! bar && ! (beat && stepPx * 4.0f > 10.0f)) continue;
+            g.setColour (Colours::outline.brighter (bar ? 0.5f : 0.2f));
+            g.drawVerticalLine ((int) x, bar ? 4.0f : (float) area.getHeight() - 6.0f, (float) area.getHeight());
+            if (bar && step < length)
+            {
+                const int number = step / perBar + 1;
+                g.setColour ((number - 1) % 4 == 0 ? Colours::text : Colours::textDim);
+                g.setFont ((number - 1) % 4 == 0 ? Fonts::bold (12.0f) : Fonts::regular (11.5f));
+                g.drawText (juce::String (number), juce::Rectangle<float> (x + 5.0f, 0.0f, 40.0f, (float) area.getHeight()),
+                            juce::Justification::centredLeft);
+            }
+        }
+        g.setColour (Colours::header);
+        g.fillRect (area.withWidth (PianoRollGrid::keyboardWidth));
+        g.setColour (Colours::textDim);
+        g.setFont (Fonts::regular (10.5f));
+        g.drawText (txt ("Compás"), area.withWidth (PianoRollGrid::keyboardWidth - 6), juce::Justification::centredRight);
+        g.setColour (juce::Colours::black.withAlpha (0.5f));
+        g.drawHorizontalLine (area.getBottom() - 1, 0.0f, (float) area.getWidth());
+    };
 
     for (auto* b : { &zoomOutButton, &zoomInButton })
     {
@@ -837,6 +877,7 @@ void PianoRoll::updateGridSize()
     const int w = PianoRollGrid::keyboardWidth + juce::jmax (visibleW - PianoRollGrid::keyboardWidth, notesW);
     if (grid.getWidth() != w || grid.getHeight() != rows * PianoRollGrid::rowHeight)
         grid.setSize (w, rows * PianoRollGrid::rowHeight);
+    ruler.repaint();
 }
 
 void PianoRoll::setZoom (float newZoom, float anchorX)
@@ -1829,6 +1870,7 @@ void PianoRoll::resized()
     area.reduce (6, 6);
     auto lane = area.removeFromBottom (area.getHeight() > 300 ? 64 : 44);
     area.removeFromBottom (4);
+    ruler.setBounds (area.removeFromTop (20).withTrimmedRight (viewport.getScrollBarThickness()));
     viewport.setBounds (area);
     velocityLane.setBounds (lane.withTrimmedRight (viewport.getScrollBarThickness()));
     // Zoom: dos botones pequeños en la esquina del carril de velocity

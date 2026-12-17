@@ -260,6 +260,8 @@ AutomationView::AutomationView (AppContext& c)
 
     addAndMakeVisible (laneBox);
     laneBox.setTooltip (txt ("La automatización que estás editando."));
+    laneBox.setTextWhenNothingSelected (txt ("(todavía no hay ninguna)"));
+    laneBox.setTextWhenNoChoicesAvailable (txt ("(todavía no hay ninguna)"));
     laneBox.onChange = [this]
     {
         auto lane = ctx.project.automation().getChild (laneBox.getSelectedId() - 1);

@@ -175,6 +175,7 @@ namespace studoo
     private:
         PianoRollGrid grid;
         VelocityLane velocityLane;
+        CallbackComponent ruler;   // números de compás encima de las notas
         juce::Rectangle<int> headerArea;
         juce::Array<int> channelUids;
         int lastChannel = -1;

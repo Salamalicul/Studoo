@@ -7,7 +7,6 @@ namespace studoo
 namespace
 {
     constexpr int stripWidth = 132;
-    constexpr int knobHeight = 46;
 }
 
 // ============================================================================
@@ -334,6 +333,8 @@ void MixerStrip::updateSendControls()
 
 void MixerStrip::resized()
 {
+    // En pantallas bajas las ruedas se encogen un poco para que el fader se vea entero
+    const int knobHeight = getHeight() < 760 ? 38 : 46;
     auto area = getLocalBounds().reduced (6);
     nameArea = area.removeFromTop (22);
     area.removeFromTop (12);
@@ -360,7 +361,7 @@ void MixerStrip::resized()
     row ({ reverbMix, reverbSize });
     row ({ filter, distortion, chorus });
     {
-        auto r = area.removeFromTop (knobHeight);
+        auto r = area.removeFromTop (46);   // menú + casilla, uno encima de otro: necesitan su altura
         const int w = r.getWidth() / 3;
         if (index != 0)
         {
@@ -377,7 +378,7 @@ void MixerStrip::resized()
     }
     if (index != 0)
     {
-        auto r = area.removeFromTop (knobHeight);
+        auto r = area.removeFromTop (46);
         const int w = r.getWidth() / 3;
         send->setBounds (r.removeFromLeft (w));
         auto right = r.reduced (2, 0);
@@ -387,7 +388,7 @@ void MixerStrip::resized()
     }
     else
     {
-        area.removeFromTop (knobHeight + 12);   // el Master no envía: deja el hueco para que todo quede alineado
+        area.removeFromTop (46 + 12);   // el Master no envía: deja el hueco para que todo quede alineado
     }
     area.removeFromTop (-8);
     {
@@ -489,7 +490,7 @@ void MixerView::resized()
     infoLabel.setBounds (h);
 
     viewport.setBounds (area.reduced (6));
-    const int height = juce::jmax (750, viewport.getHeight() - viewport.getScrollBarThickness());
+    const int height = juce::jmax (600, viewport.getHeight() - viewport.getScrollBarThickness());
     stripHolder.setSize (stripWidth * numMixerTracks, height);
     for (int i = 0; i < strips.size(); ++i)
         strips[i]->setBounds (i * stripWidth, 0, stripWidth, height);
