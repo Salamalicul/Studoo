@@ -797,4 +797,49 @@ std::array<float, numMacros> presetMacros (int)
     m.fill (0.0f);
     return m;
 }
+
+// ============================================================================
+//  Tus propios montajes
+// ============================================================================
+juce::File userPatchFolder (bool effect)
+{
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Studoo").getChildFile ("Patcher")
+               .getChildFile (effect ? "Efectos" : "Instrumentos");
+}
+
+juce::Array<juce::File> userPatches (bool effect)
+{
+    auto files = userPatchFolder (effect).findChildFiles (juce::File::findFiles, false, "*.studoopatch");
+    files.sort();
+    if (files.size() > 200)
+        files.removeRange (200, files.size() - 200);
+    return files;
+}
+
+bool saveUserPatch (const juce::ValueTree& patch, const juce::String& name, bool effect)
+{
+    const auto clean = juce::File::createLegalFileName (name.trim()).substring (0, 60);
+    if (clean.isEmpty() || ! patch.isValid())
+        return false;
+    auto folder = userPatchFolder (effect);
+    if (! folder.createDirectory())
+        return false;
+    auto copy = patch.createCopy();
+    sanitize (copy);
+    return folder.getChildFile (clean + ".studoopatch").replaceWithText (copy.toXmlString());
+}
+
+juce::ValueTree loadUserPatch (const juce::File& file)
+{
+    if (file.getSize() > 2 * 1024 * 1024)
+        return {};
+    auto xml = juce::parseXML (file);
+    if (xml == nullptr)
+        return {};
+    auto tree = juce::ValueTree::fromXml (*xml);
+    if (! tree.hasType (ids::PATCH))
+        return {};
+    sanitize (tree);
+    return tree;
+}
 }

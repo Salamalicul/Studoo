@@ -73,11 +73,12 @@ namespace
         void run() override
         {
             const bool mp3 = lame.existsAsFile();
+            const bool flac = target.hasFileExtension ("flac");
             // Archivo temporal en la carpeta privada del usuario, con nombre único
             const auto privateFolder = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Studoo");
-            if (mp3)
+            if (mp3 || flac)
                 privateFolder.createDirectory();
-            const auto wav = mp3 ? privateFolder.getNonexistentChildFile ("exportando", ".wav") : target;
+            const auto wav = mp3 || flac ? privateFolder.getNonexistentChildFile ("exportando", ".wav") : target;
 
             setStatusMessage (txt ("Generando el audio..."));
             ok = engine.renderSongToFile (wav, 44100.0, [this, mp3] (float p)
@@ -86,6 +87,16 @@ namespace
                 return ! threadShouldExit();
             }, error, maxSeconds);
 
+            if (ok && flac)
+            {
+                // FLAC: la misma calidad que WAV, pero ocupa la mitad
+                setStatusMessage (txt ("Convirtiendo a FLAC..."));
+                setProgress (0.9);
+                ok = convertToFlac (wav, target);
+                if (! ok)
+                    error = txt ("No se pudo convertir el archivo a FLAC.");
+                wav.deleteFile();
+            }
             if (ok && mp3)
             {
                 setStatusMessage (txt ("Convirtiendo a MP3..."));
@@ -113,6 +124,25 @@ namespace
         }
 
     private:
+        static bool convertToFlac (const juce::File& wav, const juce::File& flacFile)
+        {
+            juce::WavAudioFormat wavFormat;
+            std::unique_ptr<juce::AudioFormatReader> reader (wavFormat.createReaderFor (wav.createInputStream().release(), true));
+            if (reader == nullptr)
+                return false;
+            flacFile.deleteFile();
+            std::unique_ptr<juce::OutputStream> stream (flacFile.createOutputStream());
+            if (stream == nullptr)
+                return false;
+            juce::FlacAudioFormat flacFormat;
+            auto writer = flacFormat.createWriterFor (stream, juce::AudioFormatWriterOptions{}.withSampleRate (reader->sampleRate)
+                                                                  .withNumChannels ((int) reader->numChannels)
+                                                                  .withBitsPerSample (24));
+            if (writer == nullptr)
+                return false;
+            return writer->writeFromAudioReader (*reader, 0, reader->lengthInSamples);
+        }
+
         AudioEngine& engine;
         juce::AudioDeviceManager& deviceManager;
         juce::File target, lame;
@@ -120,6 +150,50 @@ namespace
         bool ok = false;
         juce::String error;
         double maxSeconds = 0.0;
+    };
+}
+
+namespace
+{
+    // Información del proyecto: título, artista, género y notas (como "Project info" de FL Studio)
+    class ProjectInfoPanel : public juce::Component
+    {
+    public:
+        explicit ProjectInfoPanel (Project& p) : project (p)
+        {
+            struct F { const char* label; juce::Identifier id; bool multi; };
+            const F fields[] = { { "Título de la canción", ids::projectTitle, false }, { "Artista", ids::projectArtist, false },
+                                 { "Género", ids::projectGenre, false }, { "Notas (ideas, letra, cosas por hacer...)", ids::projectNotes, true } };
+            for (auto& f : fields)
+            {
+                auto* l = labels.add (new juce::Label ({}, txt (f.label)));
+                l->setColour (juce::Label::textColourId, Colours::textDim);
+                addAndMakeVisible (l);
+                auto* e = editors.add (new juce::TextEditor());
+                e->setMultiLine (f.multi, true);
+                e->setReturnKeyStartsNewLine (f.multi);
+                e->setText (project.getState()[f.id].toString(), false);
+                e->setFont (Fonts::regular (15.0f));
+                auto id = f.id;
+                e->onTextChange = [this, e, id] { project.getState().setProperty (id, e->getText().substring (0, 20000), nullptr); };
+                addAndMakeVisible (e);
+            }
+            setSize (520, 470);
+        }
+        void resized() override
+        {
+            auto area = getLocalBounds().reduced (16);
+            for (int i = 0; i < editors.size(); ++i)
+            {
+                labels[i]->setBounds (area.removeFromTop (22));
+                editors[i]->setBounds (i == editors.size() - 1 ? area : area.removeFromTop (32));
+                area.removeFromTop (8);
+            }
+        }
+    private:
+        Project& project;
+        juce::OwnedArray<juce::Label> labels;
+        juce::OwnedArray<juce::TextEditor> editors;
     };
 }
 
@@ -370,6 +444,9 @@ MainComponent::MainComponent()
     makeNonFocusing (browserButton);
 
     channelRack = std::make_unique<ChannelRack> (*ctx);
+    automationRecorder = std::make_unique<AutomationRecorder> (project);
+    automationRecorder->isRolling = [this] { return engine.isPlaying() && engine.isSongMode(); };
+    automationRecorder->position = [this] { return engine.getPlayPosition(); };
     pianoRoll = std::make_unique<PianoRoll> (*ctx);
     playlist = std::make_unique<Playlist> (*ctx);
     mixerView = std::make_unique<MixerView> (*ctx);
@@ -459,6 +536,8 @@ MainComponent::MainComponent()
     // --- Audio -------------------------------------------------------------------------
     engine.onPluginWillBeDeleted = [] (juce::AudioPluginInstance* p) { PluginWindows::closeFor (p); };
     project.addChangeListener (this);
+    if (automationRecorder != nullptr)
+        automationRecorder->followProject();
     engine.updateFromProject (project.getState(), samples);
     engine.setLiveChannel (project.getSelectedChannel());
     lastGeneration = project.getGeneration();
@@ -812,9 +891,11 @@ void MainComponent::showFileMenu()
     menu.addItem (2, txt ("Abrir proyecto..."));
     menu.addItem (3, txt ("Guardar"));
     menu.addItem (4, txt ("Guardar como..."));
+    menu.addItem (24, txt ("Información del proyecto (título, artista, notas)..."));
     menu.addSeparator();
    #if JUCE_ANDROID
     menu.addItem (5, txt ("Exportar canción (WAV) y compartir..."));
+    menu.addItem (18, txt ("Exportar la canción a MIDI (.mid)"));
     menu.addItem (16, txt ("Exportar por pistas (stems)...") + (pro::isUnlocked() ? juce::String() : juce::String (" · Pro")));
     menu.addItem (13, txt ("Compartir este proyecto..."));
     menu.addItem (14, txt ("Importar un proyecto..."));
@@ -828,6 +909,8 @@ void MainComponent::showFileMenu()
         rec.addItem (52, txt ("Escucharme con efectos (pista 7 \"Voz\"; usa cascos)"), true, settings->getBoolValue ("monitorFx", false));
         rec.addItem (53, txt ("Cuenta atrás de 1 compás antes de grabar"), true, settings->getBoolValue ("countIn", true));
         rec.addItem (56, txt ("Grabar solo en la zona del bucle (pinchar y despinchar)"), true, settings->getBoolValue ("punch", false));
+        rec.addItem (57, txt ("Grabar los movimientos de las ruedas (automatización)"), true,
+                     automationRecorder != nullptr && automationRecorder->isEnabled());
         menu.addSubMenu (txt ("Grabar"), rec);
         juce::PopupMenu midiOut;
         const auto devices = juce::MidiOutput::getAvailableDevices();
@@ -856,6 +939,8 @@ void MainComponent::showFileMenu()
    #else
     menu.addItem (5, txt ("Exportar a WAV..."));
     menu.addItem (6, txt ("Exportar a MP3..."));
+    menu.addItem (19, txt ("Exportar a FLAC (calidad máxima, ocupa menos)..."));
+    menu.addItem (18, txt ("Exportar la canción a MIDI (.mid)"));
     menu.addItem (16, txt ("Exportar por pistas (stems)...") + (pro::isUnlocked() ? juce::String() : juce::String (" · Pro")));
     menu.addSeparator();
     menu.addItem (7, txt ("Tutorial: tu primer beat"));
@@ -870,6 +955,8 @@ void MainComponent::showFileMenu()
         rec.addItem (52, txt ("Escucharme con efectos (pista 7 \"Voz\"; usa cascos)"), true, settings->getBoolValue ("monitorFx", false));
         rec.addItem (53, txt ("Cuenta atrás de 1 compás antes de grabar"), true, settings->getBoolValue ("countIn", true));
         rec.addItem (56, txt ("Grabar solo en la zona del bucle (pinchar y despinchar)"), true, settings->getBoolValue ("punch", false));
+        rec.addItem (57, txt ("Grabar los movimientos de las ruedas (automatización)"), true,
+                     automationRecorder != nullptr && automationRecorder->isEnabled());
         menu.addSubMenu (txt ("Grabar"), rec);
         juce::PopupMenu midiOut;
         const auto devices = juce::MidiOutput::getAvailableDevices();
@@ -939,8 +1026,23 @@ void MainComponent::showFileMenu()
             case 2:  openProject(); break;
             case 3:  saveProject(); break;
             case 4:  saveProjectAs(); break;
-            case 5:  exportSong (false); break;
-            case 6:  exportSong (true); break;
+            case 5:  exportSong (0); break;
+            case 6:  exportSong (1); break;
+            case 19: exportSong (2); break;
+            case 18: exportSongMidi(); break;
+            case 24:
+            {
+                juce::DialogWindow::LaunchOptions o;
+                o.content.setOwned (new ProjectInfoPanel (project));
+                o.dialogTitle = txt ("Información del proyecto");
+                o.dialogBackgroundColour = Colours::panel;
+                o.escapeKeyTriggersCloseButton = true;
+                o.useNativeTitleBar = true;
+                o.resizable = true;
+                o.componentToCentreAround = this;
+                o.launchAsync();
+                break;
+            }
             case 7:  startTutorial(); break;
             case 8:  showMessage (txt (help::shortcutsTitle), txt (help::shortcutsText)); break;
             case 9:  getStudooFolder ("Proyectos").startAsProcess(); break;
@@ -994,6 +1096,15 @@ void MainComponent::showFileMenu()
             case 53:
                 settings->setValue ("countIn", ! settings->getBoolValue ("countIn", true));
                 settings->saveIfNeeded();
+                break;
+            case 57:
+                if (automationRecorder != nullptr)
+                {
+                    automationRecorder->setEnabled (! automationRecorder->isEnabled());
+                    setStatus (automationRecorder->isEnabled()
+                               ? txt ("Grabar automatización: pon la canción en marcha (modo CANCIÓN) y mueve las ruedas. Se apuntan en Automatización.")
+                               : txt ("Grabar automatización apagado."));
+                }
                 break;
             case 56:
                 settings->setValue ("punch", ! settings->getBoolValue ("punch", false));
@@ -1393,8 +1504,45 @@ juce::File MainComponent::findLame()
     return {};
 }
 
-void MainComponent::exportSong (bool mp3, double maxSeconds)
+void MainComponent::exportSongMidi()
 {
+    auto midi = midiio::songToMidi (project);
+    if (midi.getNumTracks() <= 1)
+    {
+        showMessage (txt ("No hay notas en la playlist"),
+                     txt ("Se exportan los bloques de patrón de la PLAYLIST. Coloca primero tus patrones en la playlist (F5)."));
+        return;
+    }
+    auto file = getStudooFolder ("Exportados").getNonexistentChildFile (juce::File::createLegalFileName (project.getDisplayName()), ".mid", false);
+    bool ok = false;
+    {
+        juce::FileOutputStream out (file);
+        ok = out.openedOk() && midi.writeTo (out);
+    }
+    if (! ok)
+    {
+        showMessage (txt ("No se pudo exportar"), txt ("No se pudo escribir el archivo MIDI."));
+        return;
+    }
+    setStatus (txt ("MIDI exportado: ") + file.getFileName());
+    juce::Component::SafePointer<MainComponent> safe (this);
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                      .withIconType (juce::MessageBoxIconType::NoIcon)
+                                      .withTitle (txt ("¡Canción exportada a MIDI!"))
+                                      .withMessage (txt ("Se ha guardado en:\n") + file.getFullPathName()
+                                                    + txt ("\n\nÁbrela en cualquier programa de música: cada canal es una pista."))
+                                     #if JUCE_ANDROID || JUCE_IOS
+                                      .withButton (txt ("Compartir"))
+                                     #else
+                                      .withButton (txt ("Mostrar en la carpeta"))
+                                     #endif
+                                      .withButton (txt ("Cerrar")),
+                                  [safe, file] (int r) { if (safe != nullptr && r == 1) safe->shareFile (file); });
+}
+
+void MainComponent::exportSong (int format, double maxSeconds)
+{
+    const bool mp3 = format == 1, flac = format == 2;
     if (project.playlist().getNumChildren() == 0)
     {
         showMessage (txt ("La playlist está vacía"),
@@ -1422,10 +1570,10 @@ void MainComponent::exportSong (bool mp3, double maxSeconds)
                                               .withButton (txt ("Exportar 1 minuto"))
                                               .withButton (txt ("Ver Studoo Pro"))
                                               .withButton (txt ("Cancelar")),
-                                          [safe, mp3] (int r)
+                                          [safe, format] (int r)
             {
                 if (safe == nullptr) return;
-                if (r == 1)      safe->exportSong (mp3, pro::freeExportSeconds);
+                if (r == 1)      safe->exportSong (format, pro::freeExportSeconds);
                 else if (r == 2) safe->proScreen.show (txt ("Exportar canciones enteras es de Studoo Pro"));
             });
             return;
@@ -1487,8 +1635,8 @@ void MainComponent::exportSong (bool mp3, double maxSeconds)
     }
    #endif
 
-    const auto ext = mp3 ? juce::String (".mp3") : juce::String (".wav");
-    chooser = std::make_unique<juce::FileChooser> (mp3 ? txt ("Exportar a MP3") : txt ("Exportar a WAV"),
+    const auto ext = mp3 ? juce::String (".mp3") : flac ? juce::String (".flac") : juce::String (".wav");
+    chooser = std::make_unique<juce::FileChooser> (mp3 ? txt ("Exportar a MP3") : flac ? txt ("Exportar a FLAC") : txt ("Exportar a WAV"),
                                                    getStudooFolder ("Exportados").getChildFile (project.getDisplayName() + ext),
                                                    "*" + ext);
     chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
@@ -2577,7 +2725,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     if (cmd && upper == 'S')                           { saveProject(); return true; }
     if (cmd && upper == 'O')                           { openProject(); return true; }
     if (cmd && upper == 'N')                           { newProject(); return true; }
-    if (cmd && upper == 'E')                           { exportSong (false); return true; }
+    if (cmd && upper == 'E')                           { exportSong (0); return true; }
     if (cmd && upper == 'M')
     {
         auto& s = project.getState();

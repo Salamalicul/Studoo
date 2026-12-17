@@ -2,11 +2,11 @@
 // ============================================================================
 //  MixerTrack: una pista del mezclador con su cadena de efectos:
 //
-//     Puerta -> Autotune -> EQ paramétrico -> EQ (graves/medios/agudos) -> Filtro
+//     Fase / mono / izquierda-derecha -> Puerta -> Autotune -> EQ paramétrico -> EQ (graves/medios/agudos) -> Filtro
 //        -> Distorsión -> Compresor -> Transitorios -> Multibanda -> Chorus
 //        -> Flanger/Phaser -> Ritmo -> Delay -> Reverb -> Sala real -> Patcher de efectos
 //        -> Plugins (hasta 10)
-//        -> Ancho estéreo -> Volumen y panorama -> Limitador -> Medidor
+//        -> Mejorar sonido -> Ancho estéreo -> Volumen y panorama -> Limitador -> Medidor
 // ============================================================================
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
@@ -91,6 +91,8 @@ namespace studoo
         ColourFx colourFx;
         RoomReverb room;
         std::unique_ptr<PatchGraph> patchFx;
+        // "Mejorar sonido": filtros de un polo (graves y brillo) de cada lado
+        std::array<float, 2> enhLow {}, enhHigh {};
         int maxBlock = 512;
         double transportPos = 0.0, transportStep = 0.0;
         bool transportPlaying = false;   // cuánto lleva la pista en silencio (para no gastar CPU)

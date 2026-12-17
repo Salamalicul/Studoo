@@ -82,6 +82,8 @@ void MixerTrack::reset()
     vocoder.reset();
     colourFx.reset();
     room.reset();
+    enhLow.fill (0.0f);
+    enhHigh.fill (0.0f);
     if (patchFx != nullptr)
         patchFx->allNotesOff();
 }
@@ -141,6 +143,16 @@ void MixerTrack::process (int n, const TrackParams& p, double bpm, bool silenced
         buffer.clear (0, n);
         return;
     }
+
+    // --- Utilidades: invertir la fase, cambiar izquierda/derecha y mono --------------------
+    if (p.phaseInvert)
+        buffer.applyGain (0, n, -1.0f);
+    if (p.swapLR)
+        for (int i = 0; i < n; ++i)
+            std::swap (l[i], r[i]);
+    if (p.mono)
+        for (int i = 0; i < n; ++i)
+            l[i] = r[i] = (l[i] + r[i]) * 0.5f;
 
     // --- Puerta de ruido, autotune y EQ paramétrico -------------------------------
     gate.process (buffer, n, p.gateThreshold);
@@ -305,6 +317,33 @@ void MixerTrack::process (int n, const TrackParams& p, double bpm, bool silenced
                 buffer.copyFrom (1, 0, view, 1, 0, n);
             }
         }
+    }
+
+    // --- Mejorar sonido: un poco más de graves, brillo, calidez y anchura con una sola rueda ---
+    if (p.enhance > 0.005f)
+    {
+        const float a = p.enhance;
+        const float kLow = 1.0f - std::exp (-2.0f * juce::MathConstants<float>::pi * 110.0f / (float) sr);
+        const float kHigh = 1.0f - std::exp (-2.0f * juce::MathConstants<float>::pi * 4000.0f / (float) sr);
+        const float drive = 1.0f + a * 1.5f;
+        const float norm = 1.0f / std::tanh (drive);
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            float* d = buffer.getWritePointer (ch);
+            auto& lo = enhLow[(size_t) ch];
+            auto& hi = enhHigh[(size_t) ch];
+            for (int i = 0; i < n; ++i)
+            {
+                const float x = d[i];
+                lo += (x - lo) * kLow;               // graves
+                hi += (x - hi) * kHigh;
+                const float air = x - hi;            // brillo (lo de arriba de 4 kHz)
+                float y = x + lo * a * 0.35f + std::tanh (air * 3.0f) * a * 0.12f;
+                y = std::tanh (y * drive) * norm * (1.0f - a * 0.15f);   // calidez (saturación suave)
+                d[i] = x + (y - x) * juce::jmin (1.0f, a * 1.5f);
+            }
+        }
+        widenStereo (buffer, n, 1.0f + a * 0.25f);
     }
 
     // --- Ancho estéreo --------------------------------------------------------------------

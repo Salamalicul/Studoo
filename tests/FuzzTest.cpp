@@ -133,7 +133,8 @@ namespace
             ids::midiOut, ids::midiChannel,
             ids::nid, ids::px, ids::py, ids::src, ids::srcPort, ids::dst, ids::dstPort, ids::amount, ids::patchOn,
             juce::Identifier ("p0"), juce::Identifier ("p1"), juce::Identifier ("p3"), juce::Identifier ("p9"),
-            juce::Identifier ("macro1"), juce::Identifier ("macro8"), juce::Identifier ("macroName2") };
+            juce::Identifier ("macro1"), juce::Identifier ("macro8"), juce::Identifier ("macroName2"),
+            ids::phaseInvert, ids::monoOn, ids::swapLR, ids::enhance, ids::projectTitle, ids::projectNotes };
 
         // Recorre todo el árbol y cambia, borra o duplica cosas al azar
         std::function<void (juce::ValueTree)> mutate = [&] (juce::ValueTree t)

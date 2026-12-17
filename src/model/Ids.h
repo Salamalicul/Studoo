@@ -229,5 +229,15 @@ namespace studoo::ids
     STUDOO_ID (amount)            // cable: volumen (sonido) o cuánto mueve (control)
     STUDOO_ID (patchOn)           // pista: el patcher de efectos está encendido
 
+    // Studoo 2.5
+    STUDOO_ID (phaseInvert)       // pista: invertir la fase (polaridad)
+    STUDOO_ID (monoOn)            // pista: sonar en mono
+    STUDOO_ID (swapLR)            // pista: cambiar izquierda por derecha
+    STUDOO_ID (enhance)           // pista: "Mejorar sonido" 0..1 (graves, brillo, calidez y anchura de una vez)
+    STUDOO_ID (projectTitle)      // información del proyecto
+    STUDOO_ID (projectArtist)
+    STUDOO_ID (projectGenre)
+    STUDOO_ID (projectNotes)
+
 #undef STUDOO_ID
 }

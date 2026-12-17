@@ -18,6 +18,8 @@ namespace studoo
         void paint (juce::Graphics&) override;
         void resized() override;
         void mouseDoubleClick (const juce::MouseEvent&) override;
+        void mouseDown (const juce::MouseEvent&) override;   // clic derecho en el nombre: más opciones
+        void rename();
 
         void updateSendControls();   // el destino del envío (también tras deshacer)
 

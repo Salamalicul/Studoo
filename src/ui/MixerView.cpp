@@ -203,9 +203,47 @@ void MixerStrip::updateMeter()
     }
 }
 
+void MixerStrip::mouseDown (const juce::MouseEvent& e)
+{
+    if (! e.mods.isPopupMenu() || ! nameArea.contains (e.getPosition()))
+        return;
+    auto track = ctx.project.getMixerTrack (index);
+    juce::PopupMenu menu;
+    menu.addSectionHeader (track[ids::name].toString());
+    if (index != 0)
+        menu.addItem (1, txt ("Renombrar..."));
+    menu.addItem (2, txt ("Invertir la fase (Ø)"), true, (bool) track[ids::phaseInvert]);
+    menu.addItem (3, txt ("Mono (los dos lados iguales)"), true, (bool) track[ids::monoOn]);
+    menu.addItem (4, txt ("Cambiar izquierda por derecha"), true, (bool) track[ids::swapLR]);
+    juce::PopupMenu enhance;
+    const float current = track.getProperty (ids::enhance, 0.0f);
+    for (int pc : { 0, 25, 50, 75, 100 })
+        enhance.addItem (10 + pc, pc == 0 ? txt ("Apagado") : juce::String (pc) + "%", true, std::abs (current * 100.0f - (float) pc) < 1.0f);
+    menu.addSubMenu (txt ("Mejorar sonido (graves, brillo y calidez con un toque)"), enhance);
+    enableLongPressMenu (*this);
+    menu.showMenuAsync (juce::PopupMenu::Options(), [this, track] (int r) mutable
+    {
+        if (r <= 0) return;
+        if (r == 1) { rename(); return; }
+        ctx.project.beginTransaction();
+        auto toggle = [&] (const juce::Identifier& id) { track.setProperty (id, ! (bool) track[id], ctx.project.um()); };
+        if (r == 2) toggle (ids::phaseInvert);
+        else if (r == 3) toggle (ids::monoOn);
+        else if (r == 4) toggle (ids::swapLR);
+        else if (r >= 10) track.setProperty (ids::enhance, (r - 10) / 100.0f, ctx.project.um());
+        repaint();
+    });
+}
+
 void MixerStrip::mouseDoubleClick (const juce::MouseEvent& e)
 {
-    if (index == 0 || ! nameArea.contains (e.getPosition()))
+    if (index != 0 && nameArea.contains (e.getPosition()))
+        rename();
+}
+
+void MixerStrip::rename()
+{
+    if (index == 0)
         return;
     auto track = ctx.project.getMixerTrack (index);
     askForText (txt ("Renombrar pista"), txt ("Nuevo nombre de la pista:"), track[ids::name].toString(), [this, track] (const juce::String& name) mutable
@@ -255,6 +293,21 @@ void MixerStrip::paint (juce::Graphics& g)
     g.setFont (Fonts::bold (13.0f));
     const auto name = master ? juce::String ("MASTER") : juce::String (index) + ". " + track[ids::name].toString();
     g.drawFittedText (name, nameArea, juce::Justification::centred, 1, 0.8f);
+    {
+        // Marcas pequeñas: fase invertida, mono, izquierda-derecha cambiadas, mejorar sonido
+        auto track = ctx.project.getMixerTrack (index);
+        juce::String marks;
+        if ((bool) track[ids::phaseInvert]) marks << juce::String::fromUTF8 ("Ø ");
+        if ((bool) track[ids::monoOn])      marks << "M ";
+        if ((bool) track[ids::swapLR])      marks << "LR ";
+        if ((float) track.getProperty (ids::enhance, 0.0f) > 0.005f) marks << "+";
+        if (marks.isNotEmpty())
+        {
+            g.setColour (Colours::accentLight);
+            g.setFont (Fonts::bold (9.5f));
+            g.drawText (marks.trim(), nameArea.withTrimmedRight (4).translated (0, 13), juce::Justification::centredRight);
+        }
+    }
 
     // Títulos de cada efecto, con una línea fina
     auto label = [&] (juce::Component* c, const char* text)

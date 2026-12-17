@@ -1,4 +1,5 @@
 #include "PianoRoll.h"
+#include "model/NoteTools.h"
 #include "HelpTexts.h"
 #include "model/MidiIO.h"
 #include "model/Scales.h"
@@ -1629,6 +1630,19 @@ void PianoRoll::showToolsMenu()
     menu.addItem (54, txt ("Partir notas en trozos del ajuste"));
     menu.addItem (55, txt ("Deslizar (slide): activar o quitar"));
     menu.addItem (56, txt ("Ver las notas de otros canales (fantasma)"), true, showGhosts());
+    {
+        juce::PopupMenu lengthMenu;
+        lengthMenu.addItem (70, txt ("Legato: cada nota llega hasta la siguiente"));
+        lengthMenu.addItem (71, txt ("Staccato: notas cortas (la mitad)"));
+        lengthMenu.addItem (72, txt ("Todas de la duración del ajuste"));
+        lengthMenu.addSeparator();
+        lengthMenu.addItem (73, txt ("Flam: un golpecito justo antes de cada nota"));
+        lengthMenu.addItem (74, txt ("Más fuerza (+20%)"));
+        lengthMenu.addItem (75, txt ("Menos fuerza (-20%)"));
+        lengthMenu.addItem (76, txt ("Meter las notas entre Do3 y Si4 (cambiando de octava)"));
+        lengthMenu.addItem (77, txt ("Quitar notas repetidas (una encima de otra)"));
+        menu.addSubMenu (txt ("Duración y fuerza (legato, staccato, flam...)"), lengthMenu);
+    }
     menu.addSeparator();
     juce::PopupMenu prog, strumMenu, flip;
     for (int i = 0; i < progressionNames().size(); ++i)
@@ -1692,6 +1706,26 @@ void PianoRoll::showToolsMenu()
             case 64: invertChords (true); break;
             case 65: invertChords (false); break;
             case 66: randomPitch(); break;
+            case 70: case 71: case 72: case 73: case 74: case 75: case 76: case 77:
+            {
+                auto notes = selectedOrAll();
+                if (notes.isEmpty()) break;
+                ctx.project.beginTransaction();
+                switch (r)
+                {
+                    case 70: notetools::legato (ctx.project, notes, Project::getPatternLength (getPattern())); break;
+                    case 71: notetools::staccato (ctx.project, notes); break;
+                    case 72: notetools::setLength (ctx.project, notes, juce::jmax (0.25, getSnap())); break;
+                    case 73: notetools::flam (ctx.project, getPattern(), getChannelUid(), notes); break;
+                    case 74: notetools::scaleVelocity (ctx.project, notes, 1.2f); break;
+                    case 75: notetools::scaleVelocity (ctx.project, notes, 0.8f); break;
+                    case 76: notetools::limitRange (ctx.project, notes, 48, 71); break;
+                    case 77: selection.clear(); notetools::removeDuplicates (ctx.project, getPattern(), notes); break;
+                    default: break;
+                }
+                velocityLane.repaint();
+                break;
+            }
             case 30: exportMidi(); break;
             case 31: importMidi(); break;
             case 300: st.setProperty (ids::scaleLock, ! (bool) st.getProperty (ids::scaleLock, true), ctx.project.um()); break;

@@ -165,6 +165,13 @@ namespace studoo
         static int getPatternLength (const juce::ValueTree& pattern);
         bool getStep (const juce::ValueTree& pattern, int channelUid, int step);
         void setStep (juce::ValueTree pattern, int channelUid, int step, bool on);
+        // Herramientas de pasos (como en FL Studio)
+        void fillSteps (juce::ValueTree pattern, int channelUid, int every);        // enciende 1 de cada 'every'
+        void shiftSteps (juce::ValueTree pattern, int channelUid, int delta);       // mueve todo (lo que sale vuelve por el otro lado)
+        void randomizeSteps (juce::ValueTree pattern, int channelUid, juce::Random&);
+        void clearSteps (juce::ValueTree pattern, int channelUid);
+        // Copia un canal (sonido, ajustes, montaje del Patcher...) justo debajo, sin sus notas
+        juce::ValueTree cloneChannel (int uid);
         // Editor de pasos: un valor por paso (fuerza 0..100 o tono -24..24)
         int getStepValue (const juce::ValueTree& pattern, int channelUid, int step, const juce::Identifier& which);
         void setStepValue (juce::ValueTree pattern, int channelUid, int step, const juce::Identifier& which, int value);
