@@ -16,7 +16,7 @@ namespace studoo
     public:
         PlaylistGrid (AppContext&, Playlist&);
 
-        static constexpr int rulerHeight = 24;
+        static constexpr int rulerHeight = 30;
         static constexpr int trackHeight = 40;
         static constexpr int labelWidth = 80;
         static constexpr int automationHeight = 90;   // fila de automatización (abajo)

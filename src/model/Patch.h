@@ -106,4 +106,11 @@ namespace studoo::patch
     juce::ValueTree makePreset (int index, bool effect);
     // Valores de las ruedas de la superficie que usa cada preset
     std::array<float, numMacros> presetMacros (int index);
+
+    // --- Tus propios montajes (archivos .studoopatch en Documentos/Studoo/Patcher) ---
+    juce::File userPatchFolder (bool effect);
+    juce::Array<juce::File> userPatches (bool effect);
+    bool saveUserPatch (const juce::ValueTree& patch, const juce::String& name, bool effect);
+    // Lee un montaje guardado (ya revisado: un archivo roto o malicioso no puede hacer daño). Inválido si no sirve.
+    juce::ValueTree loadUserPatch (const juce::File&);
 }

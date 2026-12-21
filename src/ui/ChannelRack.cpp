@@ -1375,6 +1375,21 @@ void ChannelRack::showChannelMenu (int uid)
         menu.addItem (4, txt ("Abrir plugin"));
     if (type == ChannelType::patcher)
         menu.addItem (8, txt ("Abrir el Patcher (cajas y cables)"));
+    {
+        juce::PopupMenu steps;
+        steps.addItem (1102, txt ("Rellenar 1 de cada 2 pasos"));
+        steps.addItem (1104, txt ("Rellenar 1 de cada 4 pasos"));
+        steps.addItem (1108, txt ("Rellenar 1 de cada 8 pasos"));
+        steps.addSeparator();
+        steps.addItem (1110, txt ("Mover todo 1 paso a la izquierda"));
+        steps.addItem (1111, txt ("Mover todo 1 paso a la derecha"));
+        steps.addItem (1112, txt ("Pasos al azar"));
+        steps.addItem (1113, txt ("Borrar los pasos de este canal"));
+        if (type != ChannelType::audio)
+            menu.addSubMenu (txt ("Pasos (rellenar, mover, al azar...)"), steps);
+    }
+    if (type != ChannelType::plugin && type != ChannelType::audio)
+        menu.addItem (1120, txt ("Clonar canal (una copia con el mismo sonido)"));
     menu.addItem (5, txt ("Mover arriba"));
     menu.addItem (6, txt ("Mover abajo"));
 
@@ -1429,6 +1444,23 @@ void ChannelRack::showChannelMenu (int uid)
         if (result == 8)
         {
             openPatcherWindow (ctx, ch, false);
+            return;
+        }
+        if (result >= 1100 && result <= 1120)
+        {
+            auto pattern = ctx.project.getCurrentPattern();
+            ctx.project.beginTransaction();
+            if (result >= 1102 && result <= 1108) ctx.project.fillSteps (pattern, uid, result - 1100);
+            else if (result == 1110)              ctx.project.shiftSteps (pattern, uid, -1);
+            else if (result == 1111)              ctx.project.shiftSteps (pattern, uid, 1);
+            else if (result == 1112)              { juce::Random r; ctx.project.randomizeSteps (pattern, uid, r); }
+            else if (result == 1113)              ctx.project.clearSteps (pattern, uid);
+            else if (result == 1120)
+            {
+                auto copy = ctx.project.cloneChannel (uid);
+                if (copy.isValid())
+                    ctx.project.setSelectedChannel (copy[ids::uid]);
+            }
             return;
         }
         if (result >= 700 && result < 720)

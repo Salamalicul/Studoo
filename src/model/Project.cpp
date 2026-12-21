@@ -1099,6 +1099,77 @@ void Project::setStep (juce::ValueTree pattern, int channelUid, int step, bool o
     set.setProperty (ids::data, data, &undoManager);
 }
 
+void Project::fillSteps (juce::ValueTree pattern, int channelUid, int every)
+{
+    if (! pattern.isValid() || every <= 0)
+        return;
+    const int length = juce::jlimit (1, 256, getPatternLength (pattern));
+    juce::String data;
+    for (int i = 0; i < length; ++i)
+        data << (i % every == 0 ? '1' : '0');
+    getStepSet (pattern, channelUid, true).setProperty (ids::data, data, &undoManager);
+}
+
+void Project::shiftSteps (juce::ValueTree pattern, int channelUid, int delta)
+{
+    auto set = getStepSet (pattern, channelUid, false);
+    const int length = juce::jlimit (1, 256, getPatternLength (pattern));
+    if (! set.isValid() || delta % length == 0)
+        return;
+    auto rotate = [length, delta] (juce::StringArray values, const juce::String& filler)
+    {
+        while (values.size() < length) values.add (filler);
+        values.removeRange (length, values.size() - length);
+        juce::StringArray out;
+        for (int i = 0; i < length; ++i)
+            out.add (values[((i - delta) % length + length) % length]);
+        return out;
+    };
+    juce::StringArray bits;
+    const auto data = set[ids::data].toString();
+    for (int i = 0; i < data.length(); ++i) bits.add (juce::String::charToString (data[i]));
+    set.setProperty (ids::data, rotate (bits, "0").joinIntoString (""), &undoManager);
+    for (auto which : { ids::stepVel, ids::stepPitch, ids::stepShift })
+        if (set.hasProperty (which))
+            set.setProperty (which, rotate (juce::StringArray::fromTokens (set[which].toString(), ",", ""),
+                                            juce::String (stepValueDefault (which))).joinIntoString (","), &undoManager);
+}
+
+void Project::randomizeSteps (juce::ValueTree pattern, int channelUid, juce::Random& random)
+{
+    if (! pattern.isValid())
+        return;
+    const int length = juce::jlimit (1, 256, getPatternLength (pattern));
+    juce::String data;
+    for (int i = 0; i < length; ++i)
+    {
+        // Más probable en los tiempos fuertes: suena a ritmo, no a ruido
+        const float chance = i % 4 == 0 ? 0.55f : i % 2 == 0 ? 0.3f : 0.15f;
+        data << (random.nextFloat() < chance ? '1' : '0');
+    }
+    getStepSet (pattern, channelUid, true).setProperty (ids::data, data, &undoManager);
+}
+
+void Project::clearSteps (juce::ValueTree pattern, int channelUid)
+{
+    auto set = getStepSet (pattern, channelUid, false);
+    if (set.isValid())
+        pattern.removeChild (set, &undoManager);
+}
+
+juce::ValueTree Project::cloneChannel (int uid)
+{
+    auto original = findChannel (uid);
+    if (! original.isValid())
+        return {};
+    auto copy = original.createCopy();
+    copy.setProperty (ids::uid, newUid(), nullptr);
+    copy.setProperty (ids::name, (original[ids::name].toString() + " 2").substring (0, 40), nullptr);
+    copy.removeProperty (ids::layers, nullptr);
+    channels().addChild (copy, channels().indexOf (original) + 1, &undoManager);
+    return copy;
+}
+
 void Project::clearPattern (juce::ValueTree pattern)
 {
     for (int i = pattern.getNumChildren(); --i >= 0;)

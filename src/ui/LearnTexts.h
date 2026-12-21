@@ -925,6 +925,37 @@ Con un **teclado MIDI** (o las teclas del piano de la izquierda), pulsa **● Gr
 
 ? Escribe 4 acordes largos en el Piano eléctrico y pásales el **arpegiador** "Sube y baja" con Ajuste 1/2 paso.)TXT" },
 
+    { "Nivel 7 · Seguir mejorando", "Trucos rápidos: pasos, notas y mezcla", "6 min",
+      "trucos fl studio flujo de trabajo rapido legato staccato flam",
+R"TXT(Pequeñas herramientas que ahorran mucho tiempo (las mismas que usan los productores en FL Studio).
+
+## En el Secuenciador
+Clic derecho en un canal → **Pasos**:
+- **Rellenar 1 de cada 4**: el bombo "four on the floor" en un clic. 1 de cada 2: hi-hats.
+- **Mover a la izquierda o la derecha**: desplaza todo el ritmo. Lo que sale por un lado entra por el otro.
+- **Pasos al azar**: ideas nuevas cuando te atascas.
+- **Clonar canal**: una copia con el mismo sonido, para hacer otra parte con él.
+
+## En el Piano roll
+Herramientas → **Duración y fuerza**:
+- **Legato**: cada nota llega hasta la siguiente. Ideal para pads y 808 largos.
+- **Staccato**: notas cortas, con más ritmo.
+- **Flam**: un golpecito justo antes de cada nota. Queda muy bien en la caja.
+- **Más / menos fuerza**: sube o baja la velocity de todas a la vez.
+- **Meter las notas entre Do3 y Si4**: lo que se sale sube o baja de octava.
+
+> Botón **Ventana**: saca el piano roll a una ventana aparte para verlo junto a la Playlist.
+
+## En el Mezclador
+Clic derecho en el nombre de una pista:
+- **Invertir la fase**: si dos sonidos juntos suenan flojos, prueba a invertir uno.
+- **Mono**: para comprobar que tu mezcla suena bien en un altavoz del móvil.
+- **Mejorar sonido**: graves, brillo y calidez con un solo toque.
+
+## Grabar automatización
+Menú → Grabar → **Grabar los movimientos de las ruedas**. Pon la canción en marcha (modo CANCIÓN) y mueve un filtro: lo verás dibujado en Automatización.
+
+? Pon "Rellenar 1 de cada 4" en el bombo, "1 de cada 2" en el hi-hat y "Pasos al azar" en la palmada. ¡Ya tienes un beat!)TXT" },
     { "Nivel 7 · Seguir mejorando", "Tus siguientes pasos", "4 min",
       "teoria musical para productores curso gratis",
 R"TXT(¡Has terminado la ruta principal! Ya conoces lo necesario para hacer canciones completas. A partir de aquí, todo es practicar y profundizar.

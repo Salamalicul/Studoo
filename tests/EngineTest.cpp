@@ -14,6 +14,8 @@
 #include "audio/Onsets.h"
 #include "audio/Patcher.h"
 #include "model/Patch.h"
+#include "model/NoteTools.h"
+#include "model/AutomationRecorder.h"
 
 #include <iostream>
 #include <set>
@@ -2072,6 +2074,199 @@ int main (int argc, char* argv[])
             g.setDesc (PatchDesc::fromTree (pt));
             check (same && g.getKey() != key && g.getNumNodes() == (int) PatchDesc::fromTree (pt)->nodes.size(),
                    "Patcher: mover una rueda no reconstruye el montaje; añadir una caja sí");
+        }
+    }
+
+
+    // =========================================================================
+    //  Studoo 2.5: más herramientas como en FL Studio
+    // =========================================================================
+    {
+        std::cout << "\nHerramientas 2.5\n";
+        // Pasos: rellenar, mover, al azar, borrar y clonar canal
+        {
+            Project p;
+            auto pattern = p.getCurrentPattern();
+            auto kick = p.findChannelByBuiltin ("builtin:kick");
+            const int uid = kick[ids::uid];
+            p.fillSteps (pattern, uid, 4);
+            const bool filled = p.getStep (pattern, uid, 0) && p.getStep (pattern, uid, 4) && p.getStep (pattern, uid, 12) && ! p.getStep (pattern, uid, 2);
+            p.setStepValue (pattern, uid, 0, ids::stepVel, 40);
+            p.shiftSteps (pattern, uid, 1);
+            const bool shifted = p.getStep (pattern, uid, 1) && p.getStep (pattern, uid, 5) && ! p.getStep (pattern, uid, 0)
+                                 && p.getStepValue (pattern, uid, 1, ids::stepVel) == 40;
+            p.shiftSteps (pattern, uid, -2);   // el primero sale por la izquierda y vuelve por la derecha
+            const bool wrapped = p.getStep (pattern, uid, 15) && p.getStep (pattern, uid, 3);
+            juce::Random r (7);
+            p.randomizeSteps (pattern, uid, r);
+            int on = 0;
+            for (int i = 0; i < 16; ++i) on += p.getStep (pattern, uid, i) ? 1 : 0;
+            p.clearSteps (pattern, uid);
+            bool cleared = true;
+            for (int i = 0; i < 16; ++i) cleared = cleared && ! p.getStep (pattern, uid, i);
+            check (filled && shifted && wrapped && on > 1 && on < 14 && cleared,
+                   "Pasos: rellenar 1 de cada 4, mover (dando la vuelta), al azar y borrar");
+
+            auto synth = p.findChannelByType (ChannelType::synth);
+            synth.setProperty (ids::cutoff, 1234.0f, nullptr);
+            const int before = p.channels().getNumChildren();
+            auto clone = p.cloneChannel (synth[ids::uid]);
+            check (clone.isValid() && p.channels().getNumChildren() == before + 1 && (int) clone[ids::uid] != (int) synth[ids::uid]
+                   && juce::approximatelyEqual ((float) clone[ids::cutoff], 1234.0f) && p.channels().indexOf (clone) == p.channels().indexOf (synth) + 1,
+                   "Clonar canal: una copia con el mismo sonido, justo debajo");
+        }
+
+        // Herramientas de notas
+        {
+            Project p;
+            auto pattern = p.getCurrentPattern();
+            const int uid = p.findChannelByType (ChannelType::synth)[ids::uid];
+            juce::Array<juce::ValueTree> notes;
+            notes.add (p.addNote (pattern, uid, 0.0, 1.0, 60, 0.5f));
+            notes.add (p.addNote (pattern, uid, 0.0, 1.0, 64, 0.5f));   // acorde
+            notes.add (p.addNote (pattern, uid, 4.0, 1.0, 84, 0.5f));
+            notes.add (p.addNote (pattern, uid, 4.0, 1.0, 84, 0.5f));   // repetida
+            notetools::legato (p, notes, 16.0);
+            const bool legato = juce::approximatelyEqual ((double) notes[0][ids::length], 4.0) && juce::approximatelyEqual ((double) notes[1][ids::length], 4.0)
+                                && juce::approximatelyEqual ((double) notes[2][ids::length], 12.0);
+            notetools::staccato (p, notes);
+            const bool staccato = juce::approximatelyEqual ((double) notes[0][ids::length], 2.0);
+            notetools::scaleVelocity (p, notes, 1.2f);
+            const bool louder = std::abs ((float) notes[0][ids::velocity] - 0.6f) < 0.001f;
+            notetools::limitRange (p, notes, 48, 71);
+            const bool limited = (int) notes[2][ids::pitch] == 72 - 12 && (int) notes[0][ids::pitch] == 60;
+            const int removed = notetools::removeDuplicates (p, pattern, notes);
+            int count = 0;
+            for (auto c : pattern) count += c.hasType (ids::NOTE) ? 1 : 0;
+            juce::Array<juce::ValueTree> one;
+            one.add (notes[2]);
+            notetools::flam (p, pattern, uid, one);
+            int after = 0;
+            for (auto c : pattern) after += c.hasType (ids::NOTE) ? 1 : 0;
+            check (legato && staccato && louder && limited && removed == 1 && count == 3 && after == 4,
+                   "Piano roll: legato, staccato, más fuerza, meter en un rango, quitar repetidas y flam");
+        }
+
+        // Pista: invertir fase, mono, izquierda-derecha y "Mejorar sonido"
+        {
+            auto runTrack = [] (TrackParams tp, bool stereoInput)
+            {
+                MixerTrack track;
+                track.prepare (sampleRate, blockSize);
+                juce::AudioBuffer<float> out (2, blockSize * 20);
+                double phase = 0.0;
+                for (int b = 0; b < 20; ++b)
+                {
+                    auto& buf = track.getBuffer();
+                    for (int i = 0; i < blockSize; ++i)
+                    {
+                        const float v = 0.3f * (float) std::sin (phase);
+                        phase += 2.0 * juce::MathConstants<double>::pi * 220.0 / sampleRate;
+                        buf.setSample (0, i, v);
+                        buf.setSample (1, i, stereoInput ? 0.0f : v);
+                    }
+                    track.process (blockSize, tp, 120.0, false);
+                    out.copyFrom (0, b * blockSize, buf, 0, 0, blockSize);
+                    out.copyFrom (1, b * blockSize, buf, 1, 0, blockSize);
+                }
+                return out;
+            };
+            TrackParams plain;
+            plain.volume = 1.0f;
+            auto a = runTrack (plain, false);
+            auto inv = plain; inv.phaseInvert = true;
+            auto b = runTrack (inv, false);
+            double sum = 0.0, energy = 0.0;
+            for (int i = 2000; i < a.getNumSamples(); ++i) { sum += std::abs (a.getSample (0, i) + b.getSample (0, i)); energy += std::abs (a.getSample (0, i)); }
+            check (energy > 100.0 && sum < energy * 0.001, "Pista: invertir la fase da el sonido al revés (se anula con el original)");
+
+            auto mono = plain; mono.mono = true;
+            auto m = runTrack (mono, true);
+            auto swap = plain; swap.swapLR = true;
+            auto sw = runTrack (swap, true);
+            check (std::abs (m.getRMSLevel (0, 2000, 4000) - m.getRMSLevel (1, 2000, 4000)) < 0.001f
+                   && sw.getRMSLevel (0, 2000, 4000) < 0.001f && sw.getRMSLevel (1, 2000, 4000) > 0.05f,
+                   "Pista: mono (los dos lados iguales) e izquierda por derecha");
+
+            auto enh = plain; enh.enhance = 1.0f;
+            auto e = runTrack (enh, false);
+            check (isFinite (e) && e.getMagnitude (0, 0, e.getNumSamples()) <= 1.0f
+                   && std::abs (e.getRMSLevel (0, 2000, 6000) - a.getRMSLevel (0, 2000, 6000)) > 0.003f,
+                   "Pista: \"Mejorar sonido\" cambia el sonido sin romperlo");
+        }
+
+        // Grabar automatización: mover una rueda con la canción en marcha crea su línea con los puntos
+        {
+            Project p;
+            AutomationRecorder rec (p);
+            double now = 0.0;
+            rec.isRolling = [] { return true; };
+            rec.position = [&now] { return now; };
+            auto track = p.getMixerTrack (3);
+            track.setProperty (ids::volume, 0.5f, nullptr);   // apagado: no se graba
+            const bool nothing = p.automation().getNumChildren() == 0;
+            rec.setEnabled (true);
+            now = 4.0;  track.setProperty (ids::volume, 0.2f, nullptr);
+            now = 4.05; track.setProperty (ids::volume, 0.25f, nullptr);   // muy seguido: ajusta el mismo punto
+            now = 8.0;  track.setProperty (ids::volume, 1.0f, nullptr);
+            auto lane = p.automation().getChildWithProperty (ids::target, "mixer:3:volume");
+            int points = 0, at4 = 0, at8 = 0;
+            float v4 = -1.0f;
+            for (auto pt : lane)
+            {
+                ++points;
+                if (std::abs ((double) pt[ids::time] - 4.0) < 0.001) { ++at4; v4 = pt[ids::value]; }
+                if (std::abs ((double) pt[ids::time] - 8.0) < 0.001) ++at8;
+            }
+            auto ch = p.findChannelByType (ChannelType::synth);
+            now = 9.0; ch.setProperty (ids::cutoff, 3000.0f, nullptr);
+            const bool channelLane = p.automation().getChildWithProperty (ids::target, "channel:" + juce::String ((int) ch[ids::uid]) + ":cutoff").isValid();
+            check (nothing && lane.isValid() && at4 == 1 && at8 == 1 && std::abs (v4 - 0.25f) < 0.001f && channelLane,
+                   "Grabar automatización: los movimientos de las ruedas se apuntan en su línea");
+        }
+
+        // La canción entera a MIDI
+        {
+            Project p;
+            auto kick = p.findChannelByBuiltin ("builtin:kick");
+            auto pattern = p.getCurrentPattern();
+            for (int st : { 0, 8 }) p.setStep (pattern, kick[ids::uid], st, true);
+            p.playlist().removeAllChildren (nullptr);
+            for (double start : { 0.0, 32.0 })
+            {
+                juce::ValueTree clip (ids::CLIP);
+                clip.setProperty (ids::kind, "pattern", nullptr).setProperty (ids::ref, pattern[ids::uid], nullptr)
+                    .setProperty (ids::start, start, nullptr).setProperty (ids::length, 16.0, nullptr).setProperty (ids::track, 0, nullptr);
+                p.playlist().appendChild (clip, nullptr);
+            }
+            auto midi = midiio::songToMidi (p);
+            int noteOns = 0;
+            double last = 0.0;
+            for (int t = 0; t < midi.getNumTracks(); ++t)
+                for (auto* ev : *midi.getTrack (t))
+                    if (ev->message.isNoteOn()) { ++noteOns; last = juce::jmax (last, ev->message.getTimeStamp()); }
+            check (noteOns == 4 && std::abs (last - 40.0 * 24.0) < 0.5, "Exportar la canción a MIDI: cada bloque de la playlist en su sitio");
+        }
+
+        // Mis montajes del Patcher: guardar y abrir (y un archivo malicioso no hace daño)
+        {
+            auto folder = patch::userPatchFolder (false);
+            auto made = patch::makePreset (3, false);
+            const juce::String name = "prueba-studoo-test";
+            const bool saved = patch::saveUserPatch (made, name, false);
+            auto loaded = patch::loadUserPatch (folder.getChildFile (name + ".studoopatch"));
+            auto bad = folder.getChildFile ("roto-studoo-test.studoopatch");
+            bad.replaceWithText ("<PATCH><PNODE nid=\"1\" kind=\"virus\"/><PNODE nid=\"2\" kind=\"gain\" p0=\"1e300\"/><EVIL/></PATCH>");
+            auto cleaned = patch::loadUserPatch (bad);
+            auto notPatch = folder.getChildFile ("otro-studoo-test.studoopatch");
+            notPatch.replaceWithText ("<PROJECT/>");
+            const bool rejected = ! patch::loadUserPatch (notPatch).isValid();
+            folder.getChildFile (name + ".studoopatch").deleteFile();
+            bad.deleteFile();
+            notPatch.deleteFile();
+            check (saved && loaded.isEquivalentTo (made) && cleaned.isValid() && cleaned.getNumChildren() == 1
+                   && (float) cleaned.getChild (0)[patch::paramId (0)] <= 12.0f && rejected,
+                   "Patcher: guardar y abrir \"Mis montajes\" (los archivos rotos se arreglan)");
         }
     }
 

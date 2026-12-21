@@ -308,9 +308,10 @@ void PlaylistGrid::paint (juce::Graphics& g)
         const float x = stepsToX (b * ctx.project.getStepsPerBar());
         g.setColour (b % 4 == 0 ? Colours::text : Colours::textDim);
         g.setFont (b % 4 == 0 ? Fonts::bold (12.0f) : Fonts::regular (11.5f));
-        g.drawText (juce::String (b + 1), juce::Rectangle<float> (x + 5.0f, 0.0f, 40.0f, (float) rulerHeight - 4.0f), juce::Justification::centredLeft);
+        // Los números van abajo: arriba quedan los marcadores (Intro, Estribillo...)
+        g.drawText (juce::String (b + 1), juce::Rectangle<float> (x + 5.0f, 13.0f, 40.0f, (float) rulerHeight - 16.0f), juce::Justification::centredLeft);
         g.setColour (Colours::outline.brighter (0.4f));
-        g.drawVerticalLine ((int) x, 8.0f, (float) rulerHeight);
+        g.drawVerticalLine ((int) x, 14.0f, (float) rulerHeight);
         for (int beat = 1; beat < 4 && pps * stepsPerBeat > 8.0; ++beat)
             g.drawVerticalLine ((int) (x + beat * stepsPerBeat * pps), (float) rulerHeight - 5.0f, (float) rulerHeight);
     }
@@ -1744,7 +1745,7 @@ Playlist::Playlist (AppContext& c)
 
     addAndMakeVisible (infoLabel);
     infoLabel.setColour (juce::Label::textColourId, Colours::textDim);
-    infoLabel.setMinimumHorizontalScale (0.6f);
+    infoLabel.setMinimumHorizontalScale (1.0f);   // sin letras estrujadas: si no cabe, se corta con "..."
 
     addAndMakeVisible (viewport);
     viewport.setViewedComponent (&grid, false);
@@ -1818,8 +1819,8 @@ void Playlist::refresh()
     patternBox.setSelectedId (select, juce::dontSendNotification);
 
     const bool song = ctx.project.getState()[ids::playMode].toString() == "song";
-    infoLabel.setText (song ? txt ("Modo CANCIÓN activo: al reproducir suena la playlist.")
-                            : txt ("Estás en modo PATRÓN. Pulsa CANCIÓN arriba (o L) para escuchar la playlist."),
+    infoLabel.setText (song ? txt ("Modo CANCIÓN: suena la playlist.")
+                            : txt ("Modo PATRÓN: pulsa CANCIÓN (o L) para oír la playlist."),
                        juce::dontSendNotification);
     infoLabel.setColour (juce::Label::textColourId, song ? Colours::green : Colours::accent);
 

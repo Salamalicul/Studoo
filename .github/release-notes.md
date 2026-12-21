@@ -1,6 +1,19 @@
 ## 🎶 Studoo: tu estudio para hacer música y beats, en español
 
-### 🆕 Novedades de la versión 2.4: el Patcher, afinar voces, más color y más sonidos reales
+### 🆕 Novedades de la versión 2.5: más bonito y más herramientas
+- 🪟 **Piano roll en una ventana aparte**: botón **Ventana** para sacarlo, moverlo y hacerlo pequeño; **Meter** lo vuelve a su sitio.
+- 📏 **Regla de compases** encima del piano roll.
+- 🥁 **Pasos**: rellenar 1 de cada 2/4/8, mover a la izquierda o la derecha, pasos al azar y **clonar canal**.
+- 🎹 **Piano roll**: legato, staccato, flam, más o menos fuerza, meter las notas en un rango y quitar notas repetidas.
+- 🎚️ **Mezclador** (clic derecho en el nombre de la pista): **invertir la fase**, **mono**, **cambiar izquierda por derecha** y **Mejorar sonido**.
+- ⏺️ **Grabar automatización**: mueve las ruedas con la canción en marcha y se apuntan solas.
+- 💾 **Exportar a FLAC** y **la canción entera a MIDI**.
+- 📝 **Información del proyecto**: título, artista, género y notas.
+- 🧩 **Mis montajes** del Patcher: guarda los tuyos y úsalos en cualquier proyecto.
+- 🎓 **Aprende**: 1 lección nueva y 4 palabras más.
+- ✨ **Arreglos de aspecto**: los faders del mezclador se ven enteros, los números de compás ya no quedan tapados, la rueda de volumen no se corta y los ajustes de audio salen en español.
+
+### Novedades de la versión 2.4: el Patcher, afinar voces, más color y más sonidos reales
 - 🧩 **Patcher**: una pizarra donde unes **cajas con cables** (instrumentos, efectos, cajas de notas como arpegiador o acordes, LFO, envolventes, secuencias de pasos...) para crear **tus propios instrumentos y efectos**. Tiene **8 ruedas de superficie** que se pueden automatizar y **19 montajes ya preparados** (pad que respira, wobble, arpegio de trance, puerta rítmica, auto-wah...). Úsalo como **canal** o como **efecto de una pista** (FX+).
 - 🎤 **Editar el tono nota a nota**: Studoo encuentra cada nota de tu grabación; arrástrala arriba o abajo o pulsa **Afinar todo**.
 - ✂️ **Estirar audio** arrastrando su borde (Mayús), **fundidos** arrastrando las esquinas y **pinchar**: grabar solo en una zona.

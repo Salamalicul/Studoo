@@ -163,6 +163,9 @@ namespace studoo
         // Studoo 2.4: patcher de efectos (el montaje está en Snapshot::trackPatches)
         bool patchOn = false;
         std::array<float, patch::numMacros> patchMacros {};
+        // Studoo 2.5
+        bool phaseInvert = false, mono = false, swapLR = false;
+        float enhance = 0.0f;
     };
 
     // Formas de las curvas de automatización y del LFO

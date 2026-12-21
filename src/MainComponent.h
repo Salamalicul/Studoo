@@ -1,4 +1,5 @@
 #pragma once
+#include "model/AutomationRecorder.h"
 #include <optional>
 #include <map>
 // ============================================================================
@@ -87,7 +88,8 @@ namespace studoo
         void saveProjectAs (std::function<void()> then = {});
         void checkUnsavedThen (std::function<void()> action);
         // maxSeconds: < 0 = decidir (versión gratis: 1 minuto), 0 = sin límite
-        void exportSong (bool mp3, double maxSeconds = -1.0);
+        void exportSong (int format, double maxSeconds = -1.0);   // 0 WAV, 1 MP3, 2 FLAC
+        void exportSongMidi();
         void exportVideo (int style, juce::Colour colour, int width, int height);
         void showVisualizer();
         void showHistory();
@@ -137,6 +139,7 @@ namespace studoo
         Project project;
         SampleCache samples;
         AudioEngine engine;
+        std::unique_ptr<AutomationRecorder> automationRecorder;   // graba los movimientos de las ruedas
         juce::AudioDeviceManager deviceManager;
         std::unique_ptr<PluginHost> pluginHost;
         std::unique_ptr<AppContext> ctx;
@@ -145,6 +148,9 @@ namespace studoo
         juce::OwnedArray<juce::TextButton> viewButtons;
         std::unique_ptr<ChannelRack> channelRack;
         std::unique_ptr<PianoRoll> pianoRoll;
+        std::unique_ptr<juce::DocumentWindow> pianoRollWindow;   // el piano roll en una ventana aparte
+        int pianoRollChildIndex = -1;
+        void setPianoRollFloating (bool);
         std::unique_ptr<BrowserPanel> browser;
         juce::TextButton browserButton;
         bool browserOpen = false;

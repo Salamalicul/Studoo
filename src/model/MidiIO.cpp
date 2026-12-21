@@ -73,6 +73,86 @@ juce::MidiFile patternToMidi (Project& project, juce::ValueTree pattern)
     return file;
 }
 
+juce::MidiFile songToMidi (Project& project)
+{
+    juce::MidiFile file;
+    file.setTicksPerQuarterNote (ticksPerQuarter);
+    {
+        juce::MidiMessageSequence tempo;
+        const double bpm = juce::jlimit (40.0, 250.0, (double) project.getState().getProperty (ids::bpm, 140.0));
+        tempo.addEvent (juce::MidiMessage::tempoMetaEvent (juce::roundToInt (60000000.0 / bpm)), 0.0);
+        tempo.addEvent (juce::MidiMessage::timeSignatureMetaEvent (4, 4), 0.0);
+        file.addTrack (tempo);
+    }
+
+    // Notas de cada canal en un patrón (en pasos, desde su principio)
+    struct Ev { double start, length; int pitch; float velocity; };
+    auto notesOf = [] (const juce::ValueTree& pattern, const juce::ValueTree& ch)
+    {
+        std::vector<Ev> out;
+        const int uid = ch[ids::uid];
+        const int root = juce::jlimit (0, 127, (int) ch.getProperty (ids::root, 60));
+        const int length = Project::getPatternLength (pattern);
+        for (auto item : pattern)
+        {
+            if ((int) item[ids::channel] != uid) continue;
+            if (item.hasType (ids::STEPSET))
+            {
+                const auto data = item[ids::data].toString();
+                for (int st = 0; st < juce::jmin (length, data.length()); ++st)
+                    if (data[st] == '1') out.push_back ({ (double) st, 1.0, root, 0.8f });
+            }
+            else if (item.hasType (ids::NOTE))
+                out.push_back ({ (double) item[ids::start], juce::jmax (0.05, (double) item[ids::length]),
+                                 juce::jlimit (0, 127, (int) item[ids::pitch]),
+                                 juce::jlimit (0.01f, 1.0f, (float) item.getProperty (ids::velocity, 0.8f)) });
+        }
+        return out;
+    };
+
+    int midiChannel = 1;
+    for (auto ch : project.channels())
+    {
+        if (ch[ids::type].toString() == "audio") continue;
+        const bool drums = ch[ids::type].toString() == "sampler" && (bool) ch.getProperty (ids::oneShot, true);
+        const int mc = drums ? 10 : midiChannel;
+        juce::MidiMessageSequence seq;
+        seq.addEvent (juce::MidiMessage::textMetaEvent (3, ch[ids::name].toString()), 0.0);
+        bool any = false;
+        for (auto clip : project.playlist())
+        {
+            if (clip[ids::kind].toString() != "pattern" || (bool) clip.getProperty (ids::clipMuted, false))
+                continue;
+            auto pattern = project.findPattern ((int) clip[ids::ref]);
+            if (! pattern.isValid()) continue;
+            const auto notes = notesOf (pattern, ch);
+            if (notes.empty()) continue;
+            const double clipStart = clip[ids::start], clipLength = clip[ids::length], offset = clip[ids::offset];
+            const double period = juce::jmax (1, Project::getPatternLength (pattern));
+            const double origin = clipStart - offset;   // donde empezaría el patrón
+            for (double rep = 0.0; origin + rep * period < clipStart + clipLength && rep < 4096.0; rep += 1.0)
+                for (auto& n : notes)
+                {
+                    const double t = origin + rep * period + n.start;
+                    if (t < clipStart - 1.0e-6 || t >= clipStart + clipLength) continue;
+                    const double end = juce::jmin (t + n.length, clipStart + clipLength);
+                    seq.addEvent (juce::MidiMessage::noteOn (mc, n.pitch, n.velocity), t * ticksPerStep);
+                    seq.addEvent (juce::MidiMessage::noteOff (mc, n.pitch), juce::jmax (t * ticksPerStep + 1, end * ticksPerStep - 1));
+                    any = true;
+                }
+        }
+        if (any)
+        {
+            seq.sort();
+            seq.updateMatchedPairs();
+            file.addTrack (seq);
+            if (! drums)
+                midiChannel = midiChannel % 16 + 1 == 10 ? 11 : midiChannel % 16 + 1;
+        }
+    }
+    return file;
+}
+
 int importIntoPattern (Project& project, juce::ValueTree pattern, int channelUid, const juce::MidiFile& source)
 {
     const short format = source.getTimeFormat();

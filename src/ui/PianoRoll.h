@@ -94,6 +94,9 @@ namespace studoo
         void visibilityChanged() override;
 
         juce::Component& getGridComponent() { return grid; }
+        // Ventana aparte: la ventana principal decide; aquí solo se pide y se muestra el estado
+        std::function<void()> onToggleWindow;
+        void setFloating (bool);
         juce::Component& getChannelSelector() { return channelBox; }
         float gridStepsToX (double steps) const;   // posición x (en el carril de velocity)
         double gridXToSteps (float x) const;
@@ -159,6 +162,7 @@ namespace studoo
         juce::ComboBox channelBox, snapBox, chordBox;
         juce::Label patternLabel;
         juce::TextButton clearButton, quantizeButton, toolsButton, selectButton, recordButton, slideButton;
+        juce::TextButton windowButton;   // sacar el piano roll a su propia ventana (o volver a meterlo)
         struct ScrollViewport : juce::Viewport
         {
             std::function<void()> onScroll;
@@ -175,6 +179,7 @@ namespace studoo
     private:
         PianoRollGrid grid;
         VelocityLane velocityLane;
+        CallbackComponent ruler;   // números de compás encima de las notas
         juce::Rectangle<int> headerArea;
         juce::Array<int> channelUids;
         int lastChannel = -1;

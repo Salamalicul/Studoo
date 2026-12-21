@@ -386,6 +386,10 @@ std::shared_ptr<Snapshot> Snapshot::build (const juce::ValueTree& state)
         m.envFilter = num (t, ids::envFilter, 0.0f, 1.0f, 0.0f);
         m.roomType = juce::jlimit (0, 4, (int) t.getProperty (ids::roomType, 0));
         m.roomMix = num (t, ids::roomMix, 0.0f, 1.0f, 0.3f);
+        m.phaseInvert = (bool) t[ids::phaseInvert];
+        m.mono = (bool) t[ids::monoOn];
+        m.swapLR = (bool) t[ids::swapLR];
+        m.enhance = num (t, ids::enhance, 0.0f, 1.0f, 0.0f);
         m.patchOn = (bool) t[ids::patchOn] && t.getChildWithName (ids::PATCH).isValid();
         if (m.patchOn)
         {

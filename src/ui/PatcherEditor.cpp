@@ -1194,10 +1194,49 @@ void PatcherEditor::showPresetMenu()
     for (size_t i = 0; i < all.size(); ++i)
         if (all[i].effect == effect)
             menu.addItem ((int) i + 1, U (all[i].name) + "  -  " + U (all[i].description));
+    // Tus montajes
+    const auto mine = userPatches (effect);
+    juce::PopupMenu mineMenu;
+    for (int i = 0; i < mine.size(); ++i)
+        mineMenu.addItem (1000 + i, mine[i].getFileNameWithoutExtension());
+    if (mine.isEmpty())
+        mineMenu.addItem (-1, U ("(todavía no has guardado ninguno)"), false);
+    menu.addSeparator();
+    menu.addSubMenu (U ("Mis montajes"), mineMenu);
+    menu.addItem (999, U ("Guardar este montaje en \"Mis montajes\"..."));
     juce::Component::SafePointer<PatcherEditor> safe (this);
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetButton), [safe] (int r)
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetButton), [safe, mine] (int r)
     {
         if (safe == nullptr || r <= 0) return;
+        if (r == 999)
+        {
+            askForText (U ("Guardar montaje"), U ("Nombre del montaje (lo tendrás en todos tus proyectos):"),
+                        safe->owner[ids::name].toString(), [safe] (const juce::String& name)
+            {
+                if (safe == nullptr) return;
+                if (saveUserPatch (safe->patch, name, safe->effect))
+                    safe->setStatus (U ("Guardado en \"Mis montajes\": ") + name.trim());
+                else
+                    safe->setStatus (U ("No se pudo guardar el montaje."), true);
+            });
+            return;
+        }
+        if (r >= 1000 && r - 1000 < mine.size())
+        {
+            auto loaded = loadUserPatch (mine[r - 1000]);
+            if (! loaded.isValid())
+            {
+                safe->setStatus (U ("Ese archivo no es un montaje válido."), true);
+                return;
+            }
+            safe->ctx.project.beginTransaction();
+            safe->patch.copyPropertiesAndChildrenFrom (loaded, safe->ctx.project.um());
+            safe->select (0);
+            safe->surface->rebuild();
+            safe->canvas->fitAll();
+            safe->setStatus (U ("Montaje cargado: ") + mine[r - 1000].getFileNameWithoutExtension() + U (". Ctrl+Z lo deshace."));
+            return;
+        }
         safe->ctx.project.beginTransaction();
         safe->ctx.project.loadPatchPreset (safe->owner, r - 1, safe->effect);
         safe->select (0);

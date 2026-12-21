@@ -1,4 +1,5 @@
 #include "PianoRoll.h"
+#include "model/NoteTools.h"
 #include "HelpTexts.h"
 #include "model/MidiIO.h"
 #include "model/Scales.h"
@@ -719,6 +720,15 @@ PianoRoll::PianoRoll (AppContext& c)
     };
     makeNonFocusing (clearButton);
 
+   #if ! JUCE_ANDROID
+    addAndMakeVisible (windowButton);
+   #endif
+    windowButton.setButtonText (txt ("⧉ Ventana"));
+    windowButton.setTooltip (txt ("Saca el piano roll a una ventana aparte que puedes mover y hacer más pequeña (como en FL Studio). "
+                                  "Al cerrarla, vuelve a su sitio."));
+    windowButton.onClick = [this] { if (onToggleWindow) onToggleWindow(); };
+    makeNonFocusing (windowButton);
+
     addAndMakeVisible (recordButton);
     recordButton.setButtonText (txt ("● Grabar notas"));
     recordButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffd63c3c));
@@ -762,7 +772,47 @@ PianoRoll::PianoRoll (AppContext& c)
     addAndMakeVisible (viewport);
     viewport.setViewedComponent (&grid, false);
     viewport.setScrollBarsShown (true, true);
-    viewport.onScroll = [this] { grid.repaint(); velocityLane.repaint(); };
+    viewport.onScroll = [this] { grid.repaint(); velocityLane.repaint(); ruler.repaint(); };
+
+    // Regla con los números de compás (se mueve con las notas)
+    addAndMakeVisible (ruler);
+    ruler.setInterceptsMouseClicks (false, false);
+    ruler.onPaint = [this] (juce::Graphics& g)
+    {
+        const auto area = ruler.getLocalBounds();
+        g.setGradientFill (juce::ColourGradient (Colours::panelLight, 0.0f, 0.0f, Colours::header, 0.0f, (float) area.getHeight(), false));
+        g.fillRect (area);
+        const int length = Project::getPatternLength (getPattern());
+        const int perBar = juce::jmax (1, ctx.project.getStepsPerBar());
+        const float viewX = (float) viewport.getViewPositionX();
+        const float left = (float) PianoRollGrid::keyboardWidth;
+        const float stepPx = grid.stepsToX (1.0) - grid.stepsToX (0.0);
+        for (int step = 0; step <= length; ++step)
+        {
+            const float x = grid.stepsToX (step) - viewX;
+            if (x < left - 1.0f || x > (float) area.getWidth()) continue;
+            const bool bar = step % perBar == 0;
+            const bool beat = step % 4 == 0;
+            if (! bar && ! (beat && stepPx * 4.0f > 10.0f)) continue;
+            g.setColour (Colours::outline.brighter (bar ? 0.5f : 0.2f));
+            g.drawVerticalLine ((int) x, bar ? 4.0f : (float) area.getHeight() - 6.0f, (float) area.getHeight());
+            if (bar && step < length)
+            {
+                const int number = step / perBar + 1;
+                g.setColour ((number - 1) % 4 == 0 ? Colours::text : Colours::textDim);
+                g.setFont ((number - 1) % 4 == 0 ? Fonts::bold (12.0f) : Fonts::regular (11.5f));
+                g.drawText (juce::String (number), juce::Rectangle<float> (x + 5.0f, 0.0f, 40.0f, (float) area.getHeight()),
+                            juce::Justification::centredLeft);
+            }
+        }
+        g.setColour (Colours::header);
+        g.fillRect (area.withWidth (PianoRollGrid::keyboardWidth));
+        g.setColour (Colours::textDim);
+        g.setFont (Fonts::regular (10.5f));
+        g.drawText (txt ("Compás"), area.withWidth (PianoRollGrid::keyboardWidth - 6), juce::Justification::centredRight);
+        g.setColour (juce::Colours::black.withAlpha (0.5f));
+        g.drawHorizontalLine (area.getBottom() - 1, 0.0f, (float) area.getWidth());
+    };
 
     for (auto* b : { &zoomOutButton, &zoomInButton })
     {
@@ -837,6 +887,15 @@ void PianoRoll::updateGridSize()
     const int w = PianoRollGrid::keyboardWidth + juce::jmax (visibleW - PianoRollGrid::keyboardWidth, notesW);
     if (grid.getWidth() != w || grid.getHeight() != rows * PianoRollGrid::rowHeight)
         grid.setSize (w, rows * PianoRollGrid::rowHeight);
+    ruler.repaint();
+}
+
+void PianoRoll::setFloating (bool floating)
+{
+    windowButton.setButtonText (floating ? txt ("⤓ Meter") : txt ("⧉ Ventana"));
+    windowButton.setTooltip (floating ? txt ("Vuelve a meter el piano roll en la ventana principal.")
+                                      : txt ("Saca el piano roll a una ventana aparte que puedes mover y hacer más pequeña (como en FL Studio). "
+                                             "Al cerrarla, vuelve a su sitio."));
 }
 
 void PianoRoll::setZoom (float newZoom, float anchorX)
@@ -1571,6 +1630,19 @@ void PianoRoll::showToolsMenu()
     menu.addItem (54, txt ("Partir notas en trozos del ajuste"));
     menu.addItem (55, txt ("Deslizar (slide): activar o quitar"));
     menu.addItem (56, txt ("Ver las notas de otros canales (fantasma)"), true, showGhosts());
+    {
+        juce::PopupMenu lengthMenu;
+        lengthMenu.addItem (70, txt ("Legato: cada nota llega hasta la siguiente"));
+        lengthMenu.addItem (71, txt ("Staccato: notas cortas (la mitad)"));
+        lengthMenu.addItem (72, txt ("Todas de la duración del ajuste"));
+        lengthMenu.addSeparator();
+        lengthMenu.addItem (73, txt ("Flam: un golpecito justo antes de cada nota"));
+        lengthMenu.addItem (74, txt ("Más fuerza (+20%)"));
+        lengthMenu.addItem (75, txt ("Menos fuerza (-20%)"));
+        lengthMenu.addItem (76, txt ("Meter las notas entre Do3 y Si4 (cambiando de octava)"));
+        lengthMenu.addItem (77, txt ("Quitar notas repetidas (una encima de otra)"));
+        menu.addSubMenu (txt ("Duración y fuerza (legato, staccato, flam...)"), lengthMenu);
+    }
     menu.addSeparator();
     juce::PopupMenu prog, strumMenu, flip;
     for (int i = 0; i < progressionNames().size(); ++i)
@@ -1634,6 +1706,26 @@ void PianoRoll::showToolsMenu()
             case 64: invertChords (true); break;
             case 65: invertChords (false); break;
             case 66: randomPitch(); break;
+            case 70: case 71: case 72: case 73: case 74: case 75: case 76: case 77:
+            {
+                auto notes = selectedOrAll();
+                if (notes.isEmpty()) break;
+                ctx.project.beginTransaction();
+                switch (r)
+                {
+                    case 70: notetools::legato (ctx.project, notes, Project::getPatternLength (getPattern())); break;
+                    case 71: notetools::staccato (ctx.project, notes); break;
+                    case 72: notetools::setLength (ctx.project, notes, juce::jmax (0.25, getSnap())); break;
+                    case 73: notetools::flam (ctx.project, getPattern(), getChannelUid(), notes); break;
+                    case 74: notetools::scaleVelocity (ctx.project, notes, 1.2f); break;
+                    case 75: notetools::scaleVelocity (ctx.project, notes, 0.8f); break;
+                    case 76: notetools::limitRange (ctx.project, notes, 48, 71); break;
+                    case 77: selection.clear(); notetools::removeDuplicates (ctx.project, getPattern(), notes); break;
+                    default: break;
+                }
+                velocityLane.repaint();
+                break;
+            }
             case 30: exportMidi(); break;
             case 31: importMidi(); break;
             case 300: st.setProperty (ids::scaleLock, ! (bool) st.getProperty (ids::scaleLock, true), ctx.project.um()); break;
@@ -1809,26 +1901,28 @@ void PianoRoll::resized()
     auto h = headerArea.reduced (8, 7);
     helpButton.setBounds (h.removeFromLeft (26));
     // Anchos ideales; si no cabe todo (pantallas pequeñas), se encoge todo a la vez
-    constexpr int natural = 110 + 170 + 170 + 200 + 96 + 120 + 104 + 70 + 124 + 9 * 8;
+    constexpr int natural = 110 + 150 + 136 + 160 + 96 + 116 + 100 + 66 + 120 + 88 + 10 * 8;
     const bool roomForTitle = h.getWidth() >= natural;
     const float k = juce::jlimit (0.55f, 1.0f, (float) h.getWidth() / (float) (natural - (roomForTitle ? 0 : 110)));
     auto w = [k] (int px) { return juce::roundToInt ((float) px * k); };
     h.removeFromLeft (roomForTitle ? 110 : 8);
-    channelBox.setBounds (h.removeFromLeft (w (170))); h.removeFromLeft (8);
-    snapBox.setBounds (h.removeFromLeft (w (170))); h.removeFromLeft (8);
-    chordBox.setBounds (h.removeFromLeft (w (200))); h.removeFromLeft (8);
+    channelBox.setBounds (h.removeFromLeft (w (150))); h.removeFromLeft (8);
+    snapBox.setBounds (h.removeFromLeft (w (136))); h.removeFromLeft (8);
+    chordBox.setBounds (h.removeFromLeft (w (160))); h.removeFromLeft (8);
     clearButton.setVisible (false);   // "Borrar notas" está en Herramientas
     quantizeButton.setBounds (h.removeFromRight (w (96))); h.removeFromRight (8);
-    toolsButton.setBounds (h.removeFromRight (w (120))); h.removeFromRight (8);
-    selectButton.setBounds (h.removeFromRight (w (104))); h.removeFromRight (8);
-    slideButton.setBounds (h.removeFromRight (w (70))); h.removeFromRight (8);
-    recordButton.setBounds (h.removeFromRight (w (124))); h.removeFromRight (8);
+    toolsButton.setBounds (h.removeFromRight (w (116))); h.removeFromRight (8);
+    selectButton.setBounds (h.removeFromRight (w (100))); h.removeFromRight (8);
+    slideButton.setBounds (h.removeFromRight (w (66))); h.removeFromRight (8);
+    recordButton.setBounds (h.removeFromRight (w (120))); h.removeFromRight (8);
+    if (windowButton.isVisible()) { windowButton.setBounds (h.removeFromRight (w (88))); h.removeFromRight (8); }
     patternLabel.setBounds (h);
     patternLabel.setVisible (h.getWidth() > 60);
 
     area.reduce (6, 6);
     auto lane = area.removeFromBottom (area.getHeight() > 300 ? 64 : 44);
     area.removeFromBottom (4);
+    ruler.setBounds (area.removeFromTop (20).withTrimmedRight (viewport.getScrollBarThickness()));
     viewport.setBounds (area);
     velocityLane.setBounds (lane.withTrimmedRight (viewport.getScrollBarThickness()));
     // Zoom: dos botones pequeños en la esquina del carril de velocity
